@@ -2,6 +2,8 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {FinbaseService} from "@/shared/providers/services/finbase/finbase-service";
 import {buildDataFilter} from "@/pages/data/data-filter";
 import {COLLECTIONS} from "@/pages/data/finbase-schema";
+import {formatMoney, formatMoneyAmount, isZeroMoney} from "@/shared/finbase/money";
+import {textMatcher} from "@/shared/search";
 import {manualTransactionExternalId} from "@/shared/finbase/manual-transaction";
 
 const token = "aaa.bbb.ccc";
@@ -198,21 +200,60 @@ describe("ручные external_id", () => {
     });
 });
 
+describe("отображение денежных сумм", () => {
+    it("выводит копейки и нормализует отрицательный ноль", () => {
+        expect(formatMoneyAmount(-2.91e-11)).toBe("0,00");
+        expect(formatMoneyAmount(5)).toBe("5,00");
+        expect(formatMoney(-0, "rub")).toBe("0,00\u00a0₽");
+        expect(formatMoneyAmount(-0.005)).toBe("-0,01");
+        expect(isZeroMoney(0.0049)).toBe(true);
+        expect(isZeroMoney(0.005)).toBe(false);
+    });
+});
+
 describe("серверные фильтры таблицы данных", () => {
+    const transactions = COLLECTIONS.find(item => item.collection === "transactions")!;
+    const accounts = COLLECTIONS.find(item => item.collection === "accounts")!;
+
     it("собирает поиск, пустые связи, период и направление операции", () => {
-        const transactions = COLLECTIONS.find(item => item.collection === "transactions")!;
-        expect(buildDataFilter(
+        const filter = buildDataFilter(
             transactions,
             "кофе",
             {category: "__empty_relation__", tags: "__empty_relation__"},
             "2026-08-01",
             "2026-08-31",
             "expense",
-        )).toBe(
-            '(note ~ "кофе") && category = "" && tags:length = 0'
-            + ' && date >= "2026-08-01T00:00:00.000Z"'
+        );
+        expect(filter).toContain('note ~ "кофе" || note ~ "Кофе" || note ~ "КОФЕ"');
+        expect(filter).toContain('external_id ~ "кофе"');
+        expect(filter).toContain(
+            '&& category = "" && tags:length = 0 && date >= "2026-08-01T00:00:00.000Z"'
             + ' && date < "2026-09-01T00:00:00.000Z" && amount < 0',
         );
+    });
+
+    it("совмещает поиск по счёту и сумме со знаком и разделителями", () => {
+        const relationOptions = new Map([["accounts", [{id: "main", label: "Яндекс Банк"}]]]);
+        const filter = buildDataFilter(transactions, "яндекс −1\u202f234,56 ₽", {}, "", "", "", {relationOptions});
+        expect(filter).toContain('account = "main") && (');
+        expect(filter).toContain('(amount > -1234.565 && amount <= -1234.555)');
+        expect(filter).not.toContain('amount >= 1234.');
+    });
+
+    it("ищет сумму без знака в поступлениях и расходах", () => {
+        const filter = buildDataFilter(transactions, "898,00", {}, "", "", "");
+        expect(filter).toContain('(amount >= 897.995 && amount < 898.005)');
+        expect(filter).toContain('(amount > -898.005 && amount <= -897.995)');
+    });
+
+    it("фильтрует нулевые остатки на сервере с точностью отображения", () => {
+        expect(buildDataFilter(accounts, "", {}, "", "", "")).toBe("");
+        expect(buildDataFilter(accounts, "", {}, "", "", "", {hideZeroBalances: true}))
+            .toBe("(balance <= -0.005 || balance >= 0.005)");
+    });
+
+    it("находит слова в выпадающих списках независимо от порядка, регистра и ё", () => {
+        expect(textMatcher("  Данил   счет  ")("Счёт Данила")).toBe(true);
     });
 });
 

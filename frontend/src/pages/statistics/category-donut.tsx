@@ -1,7 +1,7 @@
 import {Component, createMemo} from "solid-js";
 import {EChart, escapeChartHtml, type ChartOption} from "./echart";
 import {isDarkTheme} from "@/shared/theme";
-import {formatMoney} from "./money";
+import {formatMoney} from "@/shared/finbase/money";
 
 export interface DonutItem {
     id: string;

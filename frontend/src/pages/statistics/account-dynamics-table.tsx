@@ -1,3 +1,4 @@
+import {formatMoneyAmount, isZeroMoney} from "@/shared/finbase/money";
 import {Component, createMemo, createSignal} from "solid-js";
 import {SimpleTable, type SolidColumnDef} from "@simple-table/solid";
 import {compactTableTheme, simpleTableIcons} from "@/components/ui/simple-table";
@@ -35,17 +36,16 @@ type DynamicsGridRow = Record<string, unknown> & {
     details: Record<string, DynamicsCell>;
 };
 
-const fmt = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 0});
 const monthFmt = new Intl.DateTimeFormat("ru-RU", {month: "short", year: "numeric", timeZone: "UTC"});
 const emptyCell = (): DynamicsCell => ({income: 0, expense: 0, net: 0});
 
 const amount = (value: number): string => {
-    if (value === 0) return "—";
-    return `${value > 0 ? "+" : "−"}${fmt.format(Math.abs(value))}`;
+    if (isZeroMoney(value)) return formatMoneyAmount(0);
+    return `${value > 0 ? "+" : "−"}${formatMoneyAmount(Math.abs(value))}`;
 };
 
 const amountClass = (value: number): string =>
-    value > 0 ? "text-emerald-700" : value < 0 ? "text-rose-600" : "text-slate-300";
+    isZeroMoney(value) ? "text-slate-400" : value > 0 ? "text-emerald-700" : "text-rose-600";
 
 export const dynamicsPeriodLabel = (period: string, bucket: DynamicsBucket): string => {
     if (bucket === "week") {
@@ -57,7 +57,7 @@ export const dynamicsPeriodLabel = (period: string, bucket: DynamicsBucket): str
 };
 
 const cellTitle = (cell: DynamicsCell): string =>
-    `Поступления: ${fmt.format(cell.income)} · Расходы: ${fmt.format(cell.expense)} · Результат: ${fmt.format(cell.net)}`;
+    `Поступления: ${formatMoneyAmount(cell.income)} · Расходы: ${formatMoneyAmount(cell.expense)} · Результат: ${formatMoneyAmount(cell.net)}`;
 
 export const AccountDynamicsTable: Component<{
     periods: string[];

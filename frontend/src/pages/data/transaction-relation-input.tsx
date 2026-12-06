@@ -1,3 +1,5 @@
+import {formatMoneyAmount} from "@/shared/finbase/money";
+import {textMatcher} from "@/shared/search";
 import {Component, createEffect, createSignal, onCleanup} from "solid-js";
 import {toast} from "solid-toast";
 import {SearchableSelect, type SelectOption} from "@/components/ui/searchable-select";
@@ -32,7 +34,7 @@ const selectOption = (
     const account = accounts.find(item => item.id === transaction.account);
     const date = new Date(transaction.date);
     const dateLabel = Number.isNaN(date.getTime()) ? transaction.date : transactionDate.format(date);
-    const amount = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 2}).format(transaction.amount);
+    const amount = formatMoneyAmount(transaction.amount);
     return {
         value: transaction.id,
         label: transaction.note || "Без описания",
@@ -100,10 +102,10 @@ export const TransactionRelationInput: Component<TransactionRelationInputProps> 
         const selectedValue = props.value;
         setLoading(true);
         searchTimer = window.setTimeout(() => {
-            const needle = query.trim().toLocaleLowerCase("ru-RU");
-            const accountIds = needle
+            const matchesAccount = textMatcher(query);
+            const accountIds = query.trim()
                 ? accounts
-                    .filter(account => `${account.label} ${account.providerCode ?? ""}`.toLocaleLowerCase("ru-RU").includes(needle))
+                    .filter(account => matchesAccount(`${account.label} ${account.providerCode ?? ""}`))
                     .map(account => account.id)
                 : [];
             void service.searchTransactions(query, nature, accountIds)

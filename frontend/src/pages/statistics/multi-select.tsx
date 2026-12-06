@@ -1,3 +1,4 @@
+import {textMatcher} from "@/shared/search";
 import {createMemo, createSignal, For, onCleanup, onMount, Show} from "solid-js";
 import {FaSolidAngleDown} from "solid-icons/fa";
 import {CategoryIcon} from "@/components/ui/category-icon";
@@ -27,9 +28,9 @@ export const MultiSelect = (props: {
     const [query, setQuery] = createSignal("");
 
     const filteredItems = createMemo(() => {
-        const needle = query().trim().toLocaleLowerCase("ru-RU");
-        if (!needle) return props.items;
-        return props.items.filter((item) => item.label.toLocaleLowerCase("ru-RU").includes(needle));
+        if (!query().trim()) return props.items;
+        const matches = textMatcher(query());
+        return props.items.filter(item => matches(item.label));
     });
 
     const toggle = (id: string) => {
@@ -52,12 +53,13 @@ export const MultiSelect = (props: {
             <button
                 type="button"
                 class="inline-flex items-center gap-2 px-3 py-1.5 text-xs rounded-md border bg-white text-gray-600 border-gray-200 hover:border-blue-300 transition-colors max-w-64"
+                aria-expanded={open()}
                 onClick={() => {
                     setQuery("");
                     setOpen(!open());
                 }}
             >
-                <Show when={props.selected.length === 0} fallback={<span class="truncate">{props.selected.length} выбрано</span>}>
+                <Show when={props.selected.length === 0} fallback={<span class="truncate">{props.placeholder.replace(/…$/, "")} ({props.selected.length})</span>}>
                     <span class="text-gray-400">{props.placeholder}</span>
                 </Show>
                 <Show when={props.selected.length > 0}>

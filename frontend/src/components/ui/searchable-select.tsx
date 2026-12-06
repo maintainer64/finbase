@@ -1,3 +1,4 @@
+import {textMatcher} from "@/shared/search";
 import {Check, ChevronDown, LoaderCircle, Plus, Search, X} from "lucide-solid";
 import {Component, createMemo, createSignal, For, onCleanup, onMount, Show, untrack} from "solid-js";
 import {CategoryIcon} from "@/components/ui/category-icon";
@@ -35,9 +36,10 @@ export const SearchableSelect: Component<SearchableSelectProps> = (props) => {
 
     const selected = createMemo(() => props.options.find((option) => option.value === props.value));
     const filtered = createMemo(() => {
-        const needle = query().trim().toLocaleLowerCase("ru-RU");
-        if (!needle) return props.options;
-        return props.options.filter((option) => `${option.label} ${option.description ?? ""}`.toLocaleLowerCase("ru-RU").includes(needle));
+        if (!query().trim()) return props.options;
+        if (props.onSearch) return props.loading ? [] : props.options;
+        const matches = textMatcher(query());
+        return props.options.filter(option => matches(`${option.label} ${option.description ?? ""}`));
     });
 
     const show = () => {

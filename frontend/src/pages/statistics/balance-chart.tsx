@@ -1,7 +1,7 @@
 import {Component, createMemo} from "solid-js";
 import {EChart, type ChartOption} from "./echart";
 import {isDarkTheme} from "@/shared/theme";
-import {formatMoney} from "./money";
+import {formatMoney, formatMoneyAmount} from "@/shared/finbase/money";
 
 export interface BalancePoint {
     time: string;
@@ -15,7 +15,6 @@ export interface BalanceSeries {
     points: BalancePoint[];
 }
 
-const formatter = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 0});
 export const BalanceChart: Component<{series: BalanceSeries[]; currency: string; area?: boolean}> = (props) => {
     const option = createMemo<ChartOption>(() => {
         const dark = isDarkTheme();
@@ -64,7 +63,7 @@ export const BalanceChart: Component<{series: BalanceSeries[]; currency: string;
                 scale: true,
                 axisLine: {show: false},
                 axisTick: {show: false},
-                axisLabel: {color: text, fontSize: 10, formatter: (value: number) => formatter.format(value)},
+                axisLabel: {color: text, fontSize: 10, formatter: formatMoneyAmount},
                 splitLine: {lineStyle: {color: grid, type: "dashed"}},
             },
             dataZoom: [{type: "inside", filterMode: "none", zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false}],

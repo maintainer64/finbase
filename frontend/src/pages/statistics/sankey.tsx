@@ -2,7 +2,7 @@ import {Component, createMemo} from "solid-js";
 import {AccountRecord, CategoryRecord, FlowSplitRecord} from "@/shared/finbase/models";
 import {EChart, escapeChartHtml, type ChartOption} from "./echart";
 import {isDarkTheme} from "@/shared/theme";
-import {formatMoney} from "./money";
+import {formatMoney} from "@/shared/finbase/money";
 
 type SankeyNode = {
     name: string;

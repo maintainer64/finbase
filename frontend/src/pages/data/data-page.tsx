@@ -16,6 +16,7 @@ import {DatePicker} from "@/components/ui/date-picker";
 import {SearchableSelect} from "@/components/ui/searchable-select";
 import {formatDateOnly, toDateTimeValue, toDateValue} from "@/shared/date";
 import {DateTimePicker} from "@/components/ui/date-time-picker";
+import {formatMoneyAmount, isZeroMoney} from "@/shared/finbase/money";
 import {manualTransactionExternalId} from "@/shared/finbase/manual-transaction";
 import {RelationOption, TransactionRelationInput} from "./transaction-relation-input";
 import {SimpleTable, type ColumnType, type SolidColumnDef} from "@simple-table/solid";
@@ -462,6 +463,13 @@ interface CellValueProps {
 const CellValue: Component<CellValueProps> = (props) => {
     const raw = () => props.record[props.field.name];
 
+    const isMoney = () => props.field.kind === "number" && ["amount", "balance"].includes(props.field.name);
+    const moneyClass = (): string => {
+        const value = Number(raw() ?? 0);
+        if (isZeroMoney(value)) return "text-slate-400";
+        return value > 0 ? "font-semibold text-emerald-700" : "font-semibold text-rose-600";
+    };
+
     const text = createMemo<string>(() => {
         const value = raw();
         if (value === null || value === undefined || value === "") return "";
@@ -470,7 +478,7 @@ const CellValue: Component<CellValueProps> = (props) => {
         }
         if (props.field.kind === "relation-many") return String((value as unknown[]).length);
         if (props.field.kind === "date") return formatDateOnly(String(value));
-        return String(value);
+        return isMoney() ? formatMoneyAmount(Number(value)) : String(value);
     });
 
     return (
@@ -497,11 +505,7 @@ const CellValue: Component<CellValueProps> = (props) => {
                 </span>
             </Show>
             <Show when={props.field.kind !== "icon" && props.field.kind !== "boolean"}>
-            <span class={`truncate max-w-48 tabular-nums ${
-                ["amount", "balance"].includes(props.field.name)
-                    ? Number(raw() ?? 0) > 0 ? "font-semibold text-emerald-700" : Number(raw() ?? 0) < 0 ? "font-semibold text-rose-600" : "text-slate-400"
-                    : ""
-            }`}>{text() || "—"}</span>
+                <span class={`truncate max-w-48 tabular-nums ${isMoney() ? moneyClass() : ""}`}>{text() || "—"}</span>
             </Show>
         </div>
     );
@@ -559,6 +563,7 @@ export const DataPage: Component = () => {
     const [fromDate, setFromDate] = createSignal("");
     const [toDate, setToDate] = createSignal("");
     const [amountKind, setAmountKind] = createSignal<"" | "income" | "expense">("");
+    const [hideZeroBalances, setHideZeroBalances] = createSignal(false);
     const [sort, setSort] = createSignal<{field: string; direction: "asc" | "desc"}>({field: "name", direction: "asc"});
     const [reloadVersion, setReloadVersion] = createSignal(0);
     let listRequestId = 0;
@@ -572,6 +577,7 @@ export const DataPage: Component = () => {
         setFromDate("");
         setToDate("");
         setAmountKind("");
+        setHideZeroBalances(false);
         const current = spec();
         const date = current.fields.find((field) => field.kind === "date" && field.listable);
         setSort({field: date?.name ?? current.displayField, direction: date ? "desc" : "asc"});
@@ -648,6 +654,7 @@ export const DataPage: Component = () => {
         fromDate(),
         toDate(),
         amountKind(),
+        {hideZeroBalances: hideZeroBalances(), relationOptions: relationOptions()},
     ));
     const serverSort = createMemo(() => `${sort().direction === "desc" ? "-" : ""}${sort().field}`);
     const hasMore = createMemo(() => page() < totalPages());
@@ -857,7 +864,7 @@ export const DataPage: Component = () => {
     });
 
     const hasActiveFilters = createMemo(() => Boolean(
-        search() || fromDate() || toDate() || amountKind() || Object.values(fieldFilters()).some(Boolean),
+        search() || fromDate() || toDate() || amountKind() || hideZeroBalances() || Object.values(fieldFilters()).some(Boolean),
     ));
 
     const resetFilters = () => {
@@ -867,6 +874,7 @@ export const DataPage: Component = () => {
         setFromDate("");
         setToDate("");
         setAmountKind("");
+        setHideZeroBalances(false);
     };
 
     const selectCsvFile = async (event: Event) => {
@@ -969,7 +977,10 @@ export const DataPage: Component = () => {
                         <input
                             type="search"
                             class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
-                            placeholder={`Искать в «${spec().plural.toLowerCase()}»…`}
+                            aria-label="Поиск по записям"
+                            placeholder={collectionName() === "transactions"
+                                ? "Описание, счёт, категория или сумма…"
+                                : `Искать в «${spec().plural.toLowerCase()}»…`}
                             value={search()}
                             onInput={(event) => setSearch(event.currentTarget.value)}
                         />
@@ -1002,6 +1013,12 @@ export const DataPage: Component = () => {
                             placeholder="Все движения"
                             emptyLabel="Все движения"
                         />
+                    </Show>
+                    <Show when={collectionName() === "accounts"}>
+                        <label class="filter-checkbox">
+                            <input type="checkbox" checked={hideZeroBalances()} onChange={event => setHideZeroBalances(event.currentTarget.checked)}/>
+                            Скрыть нулевые остатки
+                        </label>
                     </Show>
                     <Show when={hasActiveFilters()}>
                         <button class="secondary-button" type="button" onClick={resetFilters}><RotateCcw size={15}/> Сбросить</button>

@@ -1,3 +1,4 @@
+import {formatMoney} from "@/shared/finbase/money";
 import {Component, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack} from "solid-js";
 import {toast} from "solid-toast";
 import {
@@ -75,7 +76,6 @@ const rulePayload = (draft: RuleDraft, category: CategoryRecord) => ({
 });
 
 const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100";
-const money = new Intl.NumberFormat("ru-RU", {style: "currency", currency: "RUB", maximumFractionDigits: 2});
 const formatDate = formatDateOnly;
 
 const PAGE_SIZE = 20;
@@ -361,7 +361,7 @@ const GroupOperationsDialog: Component<{
                                             <span class="block truncate text-xs text-slate-400">{props.accountLabel(transaction.account)}<span class="sm:hidden"> · {formatDate(transaction.date)}</span></span>
                                         </span>
                                         <span class="shrink-0 text-right">
-                                            <span class={`block text-sm font-semibold tabular-nums ${transaction.amount >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{money.format(transaction.amount)}</span>
+                                            <span class={`block text-sm font-semibold tabular-nums ${transaction.amount >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatMoney(transaction.amount, transaction.currency)}</span>
                                             <span class="block text-[11px] text-slate-400">{transaction.currency}</span>
                                         </span>
                                     </label>
@@ -607,7 +607,7 @@ const InteractiveGroupsDialog: Component<{
                                                 <span class="flex min-w-0 items-center gap-2"><span class="truncate text-sm font-medium text-slate-800">{transaction.note || "Без описания"}</span><span class="hidden shrink-0 text-xs text-slate-400 sm:inline">{formatDate(transaction.date)}</span></span>
                                                 <span class="block truncate text-xs text-slate-400">{props.accountLabel(transaction.account)}<span class="sm:hidden"> · {formatDate(transaction.date)}</span></span>
                                             </span>
-                                            <span class="shrink-0 text-right"><span class={`block text-sm font-semibold tabular-nums ${transaction.amount >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{money.format(transaction.amount)}</span><span class="block text-[11px] text-slate-400">{transaction.currency}</span></span>
+                                            <span class="shrink-0 text-right"><span class={`block text-sm font-semibold tabular-nums ${transaction.amount >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatMoney(transaction.amount, transaction.currency)}</span><span class="block text-[11px] text-slate-400">{transaction.currency}</span></span>
                                         </label>
                                     )}</For>
                                 </div>
@@ -895,7 +895,7 @@ export const AutomationPage: Component = () => {
                     {direction === "out" ? "Списание" : "Поступление"} · {accountName(account)}
                 </div>
                 <div class={`text-lg font-semibold ${direction === "out" ? "text-rose-600" : "text-emerald-600"}`}>
-                    {transaction ? money.format(transaction.amount) : "—"}
+                    {transaction ? formatMoney(transaction.amount, transaction.currency) : "—"}
                 </div>
                 <div class="mt-1 truncate text-sm text-slate-700" title={transaction?.note}>{transaction?.note || "Без описания"}</div>
                 <div class="mt-1 text-xs text-slate-400">{formatDate(transaction?.date)}</div>
@@ -1003,7 +1003,7 @@ export const AutomationPage: Component = () => {
                                         <span class={`w-fit rounded-full px-2.5 py-1 text-xs font-medium ${group.transaction_type === "income" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
                                             {group.transaction_type === "income" ? "Поступление" : "Расход"}
                                         </span>
-                                        <div class="text-sm text-slate-600"><b>{group.transactions_count}</b> операций<br/><span class="text-xs text-slate-400">{money.format(group.total)}</span></div>
+                                        <div class="text-sm text-slate-600"><b>{group.transactions_count}</b> операций<br/><span class="text-xs text-slate-400">{formatMoney(group.total)}</span></div>
                                         <SearchableSelect
                                             value={groupCategories()[group.id] || ""}
                                             options={categories().map((category) => ({value: category.id, label: category.name, color: category.color, icon: category.lucide_icon}))}
@@ -1113,7 +1113,7 @@ export const AutomationPage: Component = () => {
                                         <div class="grid items-center gap-3 px-5 py-3 text-sm md:grid-cols-[1fr_auto_1fr_auto]">
                                             <div class="truncate text-slate-600">{accountName(accountById().get(outflow()?.account || ""))} · {outflow()?.note || "Без описания"}</div>
                                             <ArrowRight size={16} class="text-slate-300"/>
-                                            <div class="truncate text-slate-600">{accountName(accountById().get(inflow()?.account || ""))} · {money.format(Math.abs(inflow()?.amount || 0))}</div>
+                                            <div class="truncate text-slate-600">{accountName(accountById().get(inflow()?.account || ""))} · {formatMoney(Math.abs(inflow()?.amount || 0))}</div>
                                             <span class={`w-fit rounded-full px-2.5 py-1 text-xs ${transfer.status === "accepted" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{transfer.status === "accepted" ? "Перевод" : "Отклонено"}</span>
                                         </div>
                                     );

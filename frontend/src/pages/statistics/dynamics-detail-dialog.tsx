@@ -3,7 +3,7 @@ import {X} from "lucide-solid";
 import {AccountRecord, CategoryRecord, TagRecord, TransactionRecord} from "@/shared/finbase/models";
 import {CategoryIcon} from "@/components/ui/category-icon";
 import {formatDateOnly} from "@/shared/date";
-import {formatMoney as fmtMoney} from "./money";
+import {formatMoney as fmtMoney} from "@/shared/finbase/money";
 import {SimpleTable, type SolidColumnDef} from "@simple-table/solid";
 import {compactTableTheme, simpleTableIcons} from "@/components/ui/simple-table";
 
@@ -211,11 +211,11 @@ export const DynamicsDetailDialog: Component<{
                     </Show>
                     <Show when={!props.loading && !props.error}>
                         <div class="mb-4 grid gap-3 sm:grid-cols-3">
-                            <div class="rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
+                            <div class="rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/50">
                                 <div class="text-xs text-emerald-600">Поступления</div>
                                 <For each={summaries()}>{summary => <div class="mt-1 font-semibold tabular-nums text-emerald-700">{fmtMoney(summary.income, summary.currency)}</div>}</For>
                             </div>
-                            <div class="rounded-xl border border-rose-100 bg-rose-50/70 px-4 py-3">
+                            <div class="rounded-xl border border-rose-100 bg-rose-50/70 px-4 py-3 dark:border-rose-900 dark:bg-rose-950/50">
                                 <div class="text-xs text-rose-600">Расходы</div>
                                 <For each={summaries()}>{summary => <div class="mt-1 font-semibold tabular-nums text-rose-700">{fmtMoney(summary.expense, summary.currency)}</div>}</For>
                             </div>
