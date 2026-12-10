@@ -28,6 +28,7 @@ export interface AccountRecord extends PocketBaseRecord {
     name: string;
     type: AccountType;
     balance: number;
+    last_transaction_at?: string;
     owner: string;
     currency: string;
     external_id: string;

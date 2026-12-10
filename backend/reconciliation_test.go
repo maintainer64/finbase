@@ -23,6 +23,7 @@ func TestBalanceCheckpointTracksBackdatedChanges(t *testing.T) {
 	if err := app.RunAllMigrations(); err != nil {
 		t.Fatal(err)
 	}
+	registerAutomation(app)
 	newRecord := func(collection string) *core.Record {
 		t.Helper()
 		schema, err := app.FindCollectionByNameOrId(collection)
@@ -147,4 +148,35 @@ func TestBalanceCheckpointTracksBackdatedChanges(t *testing.T) {
 	if !kinds["deleted"] || !kinds["changed"] || !kinds["backdated"] {
 		t.Fatalf("wrong changes: %+v", kinds)
 	}
+
+	assertLatest := func(accountID, want string) {
+		t.Helper()
+		record, err := app.FindRecordById("accounts", accountID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := record.GetString("last_transaction_at"); got != want {
+			t.Fatalf("account %s last transaction: got %q, want %q", accountID, got, want)
+		}
+	}
+	other := newRecord("accounts")
+	other.Set("name", "Второй счёт")
+	other.Set("type", "checking")
+	other.Set("currency", "RUB")
+	other.Set("owner", user.Id)
+	save(other)
+	assertLatest(other.Id, "")
+	last := addOperation("latest", "2026-09-02 05:00:00.000Z", -1)
+	assertLatest(account.Id, "2026-09-02 05:00:00.000Z")
+	last.Set("date", "2026-09-03 05:00:00.000Z")
+	save(last)
+	assertLatest(account.Id, "2026-09-03 05:00:00.000Z")
+	last.Set("account", other.Id)
+	save(last)
+	assertLatest(account.Id, "2026-09-01 05:00:00.000Z")
+	assertLatest(other.Id, "2026-09-03 05:00:00.000Z")
+	if err := app.Delete(last); err != nil {
+		t.Fatal(err)
+	}
+	assertLatest(other.Id, "")
 }

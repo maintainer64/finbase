@@ -89,7 +89,7 @@ export const buildDataFilter = (
         }
     }
 
-    const date = coll.fields.find(field => field.kind === "date" && field.listable);
+    const date = coll.fields.find(field => field.kind === "date" && field.listable && !field.readonly);
     if (date && from) filters.push(`${date.name} >= ${filterValue(`${from}T00:00:00.000Z`)}`);
     if (date && to) filters.push(`${date.name} < ${filterValue(nextDay(to))}`);
     if (coll.fields.some(field => field.name === "amount")) {

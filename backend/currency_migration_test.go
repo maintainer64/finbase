@@ -17,11 +17,14 @@ func TestExistingStatusbankCurrencyEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = app.ResetBootstrapState() })
-	if err := app.RunAllMigrations(); err != nil {
-		t.Fatal(err)
+	var migrationsBeforeCurrency core.MigrationsList
+	for _, migration := range core.AppMigrations.Items() {
+		if migration.File >= "20261207_transaction_original_amount.go" {
+			break
+		}
+		migrationsBeforeCurrency.Add(migration)
 	}
-	// Go back before both the checkpoint migration and the currency migration under test.
-	if _, err := core.NewMigrationsRunner(app, core.AppMigrations).Down(2); err != nil {
+	if _, err := core.NewMigrationsRunner(app, migrationsBeforeCurrency).Up(); err != nil {
 		t.Fatal(err)
 	}
 	findCollection := func(name string) *core.Collection {
@@ -77,6 +80,13 @@ func TestExistingStatusbankCurrencyEntries(t *testing.T) {
 	}
 	if out.GetFloat("amount") != -79.65 || out.GetFloat("original_amount") != -25 || out.GetString("original_currency") != "USD" {
 		t.Fatalf("unexpected migrated transaction: %v", out)
+	}
+	account, err := app.FindRecordById("accounts", byn.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := account.GetString("last_transaction_at"); got != date {
+		t.Fatalf("existing account last transaction: got %q, want %q", got, date)
 	}
 	registerAutomation(app)
 	if err := detectExistingCurrencyTransfers(app, transferWindow()); err != nil {

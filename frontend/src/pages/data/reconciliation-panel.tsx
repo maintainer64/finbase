@@ -1,10 +1,21 @@
 import {Component, createMemo, createResource, createSignal, For, Show} from "solid-js";
-import {BalanceCheckpoint, CheckpointChange, CheckpointComparison} from "@/shared/finbase/models";
+import {CheckpointChange, CheckpointComparison} from "@/shared/finbase/models";
 import {formatMoney} from "@/shared/finbase/money";
 import {FinbaseService} from "@/shared/providers/services/finbase/finbase-service";
 import {routeParams, updateRouteParams} from "@/shared/routing";
+import {Space} from "@/components/ui/card";
+import {DatePicker} from "@/components/ui/date-picker";
+import {Input} from "@/components/ui/input";
+import {SearchableSelect, type SelectOption} from "@/components/ui/searchable-select";
+import {toDateTimeValue} from "@/shared/date";
+import {RefreshCw} from "lucide-solid";
 
 type Grouping = "day" | "week" | "month";
+const GROUPS: {value: Grouping; label: string}[] = [
+    {value: "day", label: "Дни"},
+    {value: "week", label: "Недели"},
+    {value: "month", label: "Месяцы"},
+];
 type PeriodChange = {change: CheckpointChange; delta: number};
 const dayLabel = (value: string) => value.split("-").reverse().join(".");
 const createdLabel = (value: string) => new Date(value).toLocaleString("ru-RU", {
@@ -47,16 +58,15 @@ const errorMessage = (error: unknown) => {
 
 export const ReconciliationPanel: Component<{
     service: FinbaseService;
-    accounts: {id: string; label: string}[];
-    initialDay: string;
+    accounts: SelectOption[];
 }> = (props) => {
-    const [day, setDay] = createSignal<string>();
+    const today = toDateTimeValue(new Date().toISOString()).slice(0, 10);
     const [bankBalance, setBankBalance] = createSignal("");
     const [saving, setSaving] = createSignal(false);
     const [saveError, setSaveError] = createSignal("");
     const selectedAccount = createMemo(() => {
         const id = routeParams().get("reconcileAccount");
-        return props.accounts.find(account => account.id === id)?.id ?? props.accounts[0]?.id ?? "";
+        return props.accounts.find(account => account.value === id)?.value ?? props.accounts[0]?.value ?? "";
     });
     const grouping = (): Grouping => {
         const value = routeParams().get("reconcileGroup");
@@ -95,8 +105,13 @@ export const ReconciliationPanel: Component<{
         },
     );
     const currentComparison = () => comparison()?.id === chosenCheckpoint()?.id ? comparison() : undefined;
-    const visibleDay = () => day() ?? props.initialDay;
-    const checkpointLabel = (item: BalanceCheckpoint) => `${dayLabel(item.day)} · сохранено ${createdLabel(item.created)}`;
+    const visibleDay = () => routeParams().get("reconcileDay") ?? today;
+    const currentLoadError = () => checkpoints()?.account === selectedAccount() ? checkpoints()?.error : "";
+    const comparisonOptions = createMemo(() => accountCheckpoints().map(item => ({
+        value: String(item.id),
+        label: dayLabel(item.day),
+        description: `Сохранено ${createdLabel(item.created)} · ${formatMoney(item.balance, item.currency)}`,
+    })));
     const saveCheckpoint = async (event: SubmitEvent) => {
         event.preventDefault();
         const account = selectedAccount();
@@ -123,71 +138,74 @@ export const ReconciliationPanel: Component<{
         }
     };
     return (
-        <section class="filter-panel" aria-label="Сверка остатков">
-            <Show when={selectedAccount()} fallback={<p class="text-sm">Счета по выбранным фильтрам отсутствуют.</p>}>
-                <form class="flex flex-wrap items-end gap-3" onSubmit={saveCheckpoint}>
-                    <label class="flex flex-col gap-1 text-xs">
-                        Счёт
-                        <select class="secondary-button" value={selectedAccount()} disabled={saving()}
-                            onChange={event => {
+        <Show when={selectedAccount()} fallback={<div class="empty-state text-sm">Счета по выбранным фильтрам отсутствуют.</div>}>
+            <Space class="grid gap-3">
+                <h2 class="font-semibold text-slate-700">Новая сверка</h2>
+                <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" onSubmit={saveCheckpoint}>
+                    <div class="grid min-w-0 gap-1.5">
+                        <label for="reconciliation-account" class="text-xs font-medium text-slate-600">Счёт</label>
+                        <SearchableSelect id="reconciliation-account" value={selectedAccount()} options={props.accounts}
+                            searchPlaceholder="Название счёта, владелец или валюта" clearable={false} disabled={saving()}
+                            onChange={account => {
                                 setSaveError("");
                                 setBankBalance("");
-                                updateRouteParams({reconcileAccount: event.currentTarget.value, checkpoint: null});
-                            }}>
-                            <For each={props.accounts}>{account => <option value={account.id}>{account.label}</option>}</For>
-                        </select>
-                    </label>
-                    <label class="flex flex-col gap-1 text-xs">
-                        Остаток на конец дня
-                        <input class="secondary-button" type="date" required value={visibleDay()}
-                            onInput={event => setDay(event.currentTarget.value)}/>
-                    </label>
-                    <label class="flex flex-col gap-1 text-xs">
-                        Остаток по выписке, если известен
-                        <input class="secondary-button w-44" inputmode="decimal" value={bankBalance()}
-                            onInput={event => setBankBalance(event.currentTarget.value)}/>
-                    </label>
-                    <button class="primary-button" type="submit" disabled={saving() || checkpoints.loading || Boolean(checkpoints()?.error)}>
+                                updateRouteParams({reconcileAccount: account, checkpoint: null});
+                            }}/>
+                    </div>
+                    <div class="grid min-w-0 gap-1.5">
+                        <label for="reconciliation-date" class="text-xs font-medium text-slate-600">Остаток на конец дня</label>
+                        <DatePicker id="reconciliation-date" value={visibleDay()} disabled={saving()}
+                            onChange={day => updateRouteParams({reconcileDay: day})}/>
+                    </div>
+                    <div class="grid min-w-0 gap-1.5">
+                        <label for="reconciliation-bank-balance" class="text-xs font-medium text-slate-600">По выписке</label>
+                        <Input id="reconciliation-bank-balance" class="!min-h-10 !rounded-xl !border-slate-200 !px-3 !py-2 !text-sm"
+                            placeholder="Необязательно" inputMode="decimal" value={bankBalance()} disabled={saving()} onChange={setBankBalance}/>
+                    </div>
+                    <button class="primary-button min-h-10 disabled:opacity-50" type="submit"
+                        disabled={!visibleDay() || visibleDay() > today || saving() || checkpoints.loading || Boolean(currentLoadError())}>
                         {saving() ? "Сохранение…" : "Зафиксировать остаток"}
                     </button>
                 </form>
-                <Show when={saveError() || checkpoints()?.error}>
-                    <p role="alert" class="text-sm text-red-600">{saveError() || checkpoints()?.error}</p>
+                <Show when={visibleDay() > today}><p class="text-xs text-slate-500">Выберите дату не позже сегодняшней.</p></Show>
+                <Show when={saveError() || currentLoadError()}>
+                    <p role="alert" class="status-message status-message--error">{saveError() || currentLoadError()}</p>
                 </Show>
-                <Show when={checkpoints.loading}><p role="status" class="text-sm">Загрузка сверок…</p></Show>
-                <Show when={chosenCheckpoint()} fallback={
-                    <Show when={!checkpoints.loading && !checkpoints()?.error}><p class="text-sm">По этому счёту пока нет сверок.</p></Show>
-                }>
-                    <div class="flex flex-wrap items-end gap-3">
-                        <label class="flex flex-col gap-1 text-xs">
-                            Сохранённая сверка
-                            <select class="secondary-button" value={String(chosenCheckpoint()?.id)}
-                                onChange={event => updateRouteParams({reconcileAccount: selectedAccount(), checkpoint: event.currentTarget.value})}>
-                                <For each={accountCheckpoints()}>{item => <option value={String(item.id)}>{checkpointLabel(item)}</option>}</For>
-                            </select>
-                        </label>
-                        <label class="flex flex-col gap-1 text-xs">
-                            Группировка изменений
-                            <select class="secondary-button" value={grouping()}
-                                onChange={event => updateRouteParams({reconcileGroup: event.currentTarget.value})}>
-                                <option value="day">По дням</option>
-                                <option value="week">По неделям</option>
-                                <option value="month">По месяцам</option>
-                            </select>
-                        </label>
-                        <button class="secondary-button" type="button" disabled={comparison.loading}
-                            onClick={() => void refreshComparison()}>Обновить сравнение</button>
+            </Space>
+            <Show when={checkpoints.loading && !chosenCheckpoint()}><p role="status" class="text-sm text-slate-500">Загрузка сверок…</p></Show>
+            <Show when={chosenCheckpoint()} fallback={
+                <Show when={!checkpoints.loading && !currentLoadError()}><div class="empty-state text-sm">По этому счёту пока нет сверок.</div></Show>
+            }>
+                <Space class="grid gap-4">
+                    <div class="flex flex-wrap items-end justify-between gap-3">
+                        <div class="grid w-full max-w-sm gap-1.5">
+                            <label for="reconciliation-checkpoint" class="text-xs font-medium text-slate-600">Сохранённая сверка</label>
+                            <SearchableSelect id="reconciliation-checkpoint" value={String(chosenCheckpoint()?.id)}
+                                options={comparisonOptions()} placeholder="Выберите сверку" searchPlaceholder="Дата или сумма"
+                                clearable={false} onChange={checkpoint => updateRouteParams({reconcileAccount: selectedAccount(), checkpoint})}/>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <div class="segmented-control" role="group" aria-label="Группировка изменений">
+                                <For each={GROUPS}>{group => (
+                                    <button type="button" aria-pressed={grouping() === group.value}
+                                        classList={{"segmented-control__item": true, "segmented-control__item--active": grouping() === group.value}}
+                                        onClick={() => updateRouteParams({reconcileGroup: group.value})}>{group.label}</button>
+                                )}</For>
+                            </div>
+                            <button class="secondary-button" type="button" disabled={comparison.loading}
+                                onClick={() => void refreshComparison()}><RefreshCw size={15}/> Обновить</button>
+                        </div>
                     </div>
-                    <Show when={comparison.loading}><p role="status" class="text-sm">Сравнение операций…</p></Show>
+                    <Show when={comparison.loading}><p role="status" class="text-sm text-slate-500">Сравнение операций…</p></Show>
                     <Show when={currentComparison()?.error}>
-                        <p role="alert" class="text-sm text-red-600">{currentComparison()?.error}</p>
+                        <p role="alert" class="status-message status-message--error">{currentComparison()?.error}</p>
                     </Show>
                     <Show when={currentComparison()?.data}>
                         {data => <ComparisonDetails data={data()} grouping={grouping()}/>}
                     </Show>
-                </Show>
+                </Space>
             </Show>
-        </section>
+        </Show>
     );
 };
 
@@ -198,7 +216,7 @@ const ComparisonDetails: Component<{data: CheckpointComparison; grouping: Groupi
     const periods = createMemo(() => groupChanges(props.data.changes, props.grouping));
     return (
         <div class="grid gap-3 text-sm">
-            <dl class="flex flex-wrap gap-x-6 gap-y-2">
+            <dl class="flex flex-wrap gap-x-6 gap-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 [&_dd]:text-base [&_dd]:tabular-nums [&_dt]:text-xs [&_dt]:text-slate-500">
                 <div><dt>Зафиксировано</dt><dd class="font-semibold">{money(checkpoint().balance)}</dd></div>
                 <div><dt>Сейчас на ту же дату</dt><dd class="font-semibold">{formatMoney(props.data.currentBalance, props.data.currency)}</dd></div>
                 <Show when={props.data.currency === checkpoint().currency} fallback={<p role="status">Валюта счёта изменилась. Суммы показаны в своих валютах.</p>}>

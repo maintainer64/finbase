@@ -7,7 +7,7 @@ import {PocketBaseRecord, TransactionRecord, WritableRecord} from "@/shared/finb
 import {COLLECTIONS, CollectionSpec, FieldSpec} from "./finbase-schema";
 import {MultiSelect} from "@/components/ui/multi-select";
 import {AccountCurrencyFilter, AccountFilterControls} from "@/components/ui/account-filters";
-import {ACCOUNT_FILTER_KEYS, accountRecordFilter, readAccountFilters} from "@/shared/finbase/account-filters";
+import {ACCOUNT_FILTER_KEYS, accountRecordFilter, matchesAccountFilters, readAccountFilters} from "@/shared/finbase/account-filters";
 import {routeParams, updateRouteParams} from "@/shared/routing";
 import {CategoryIcon, CategoryIconPicker} from "@/components/ui/category-icon";
 import {Download, FileUp, Maximize2, RefreshCw, RotateCcw, Search} from "lucide-solid";
@@ -24,6 +24,7 @@ import {manualTransactionExternalId} from "@/shared/finbase/manual-transaction";
 import {RelationOption, TransactionRelationInput} from "./transaction-relation-input";
 import {SimpleTable, type ColumnType, type SolidColumnDef} from "@simple-table/solid";
 import {compactTableTheme, simpleTableIcons} from "@/components/ui/simple-table";
+import {ReconciliationPanel} from "./reconciliation-panel";
 
 type UiRecord = PocketBaseRecord & Record<string, unknown>;
 type DataTableRow = UiRecord & {__actions: string};
@@ -113,6 +114,7 @@ const FieldInput: Component<FieldInputProps> = (props) => {
                     />
                 );
             case "date":
+                if (props.field.readonly) return <span class="text-sm text-slate-700">{formatDateOnly(String(props.value ?? ""))}</span>;
                 return props.field.includeTime ? (
                     <DateTimePicker
                         value={String(props.value ?? "")}
@@ -212,7 +214,7 @@ const RecordFormModal: Component<FormModalProps> = (props) => {
         if (record) {
             return Object.fromEntries(props.spec.fields.map((field) => {
                 const raw = record[field.name];
-                if (field.kind === "date") {
+                if (field.kind === "date" && !field.readonly) {
                     return [field.name, field.includeTime
                         ? toDateTimeValue(String(raw ?? ""))
                         : toDateValue(String(raw ?? ""))];
@@ -326,6 +328,7 @@ const RecordFormModal: Component<FormModalProps> = (props) => {
     const submit = () => {
         const payload: Record<string, unknown> = {};
         for (const field of props.spec.fields) {
+            if (field.readonly) continue;
             const value = values()[field.name];
             const empty = value === "" || value === null || value === undefined || (Array.isArray(value) && value.length === 0);
             if (empty) {
@@ -560,6 +563,9 @@ export const DataPage: Component = () => {
         () => (finbaseUrl() ? new FinbaseService(finbaseUrl(), finbaseToken()) : null),
     );
 
+    const reconciliationOpen = () => routeParams().get("collection") === "reconciliation";
+    const tabs = [...COLLECTIONS.map(({collection, plural}) => ({collection, plural})),
+        {collection: "reconciliation", plural: "Сверка остатков"}];
     const collectionName = createMemo(() => {
         const collection = routeParams().get("collection");
         return COLLECTIONS.find(item => item.collection === collection)?.collection ?? "categories";
@@ -572,6 +578,8 @@ export const DataPage: Component = () => {
         () => COLLECTIONS.find((c) => c.collection === collectionName()) ?? COLLECTIONS[0],
     );
 
+    const dateField = createMemo(() => spec().fields.find((field) => field.kind === "date" && field.listable && !field.readonly));
+    const [lastDateAvailable, setLastDateAvailable] = createSignal(false);
     const [records, setRecords] = createSignal<UiRecord[]>([]);
     const [relationOptions, setRelationOptions] = createSignal<RelOptions>(new Map());
     const [loading, setLoading] = createSignal(true);
@@ -610,13 +618,24 @@ export const DataPage: Component = () => {
         owner: item.owner ?? "", currency: item.currency ?? "", disabled_at: item.disabledAt,
     })));
     const ownerOptions = createMemo(() => (relationOptions().get("users") ?? []).map(item => ({id: item.id, name: item.label})));
+    const reconciliationAccounts = createMemo(() => {
+        const owners = new Map(ownerOptions().map(owner => [owner.id, owner.name]));
+        return accountOptions()
+            .filter(account => matchesAccountFilters(account, accountFilters()))
+            .sort((a, b) => a.name.localeCompare(b.name, "ru"))
+            .map(account => ({
+                value: account.id,
+                label: account.name,
+                description: [owners.get(account.owner), account.provider_code, account.currency].filter(Boolean).join(" · "),
+            }));
+    });
     const sort = createMemo<{field: string; direction: "asc" | "desc"}>(() => {
         const value = routeParams().get("sort") ?? "";
         const field = value.replace(/^-/, "");
-        if (spec().fields.some(item => item.listable && item.name === field)) {
+        if ((field !== "last_transaction_at" || lastDateAvailable()) && spec().fields.some(item => item.listable && item.name === field)) {
             return {field, direction: value.startsWith("-") ? "desc" : "asc"};
         }
-        const date = spec().fields.find(item => item.kind === "date" && item.listable);
+        const date = dateField();
         return {field: date?.name ?? spec().displayField, direction: date ? "desc" : "asc"};
     });
     const setSort = (value: {field: string; direction: "asc" | "desc"}) =>
@@ -634,7 +653,7 @@ export const DataPage: Component = () => {
 
     const loadRelationOptions = async (service: FinbaseService, coll: CollectionSpec) => {
         const requestId = ++optionsRequestId;
-        const needsOptions = [...new Set(coll.fields
+        const needsOptions = reconciliationOpen() ? ["accounts", "users"] : [...new Set(coll.fields
             .filter((f) => f.relation)
             .map((f) => f.relation!)
             .concat(coll.collection === "transfers" ? ["categories", "tags"] : [])
@@ -657,6 +676,7 @@ export const DataPage: Component = () => {
                     : service.listAll(relSpec.collection);
                 return records.then((items) => ({
                     rel,
+                    lastDateAvailable: rel === "accounts" && items.some(item => "last_transaction_at" in item),
                     items: items.map((record) => {
                         const item = record as unknown as UiRecord;
                         const relationOption: RelationOption = {
@@ -690,6 +710,7 @@ export const DataPage: Component = () => {
             if (requestId !== optionsRequestId) return;
             const options = new Map<string, RelationOption[]>();
             for (const group of optionGroups) options.set(group.rel, group.items);
+            setLastDateAvailable(optionGroups.some(group => "lastDateAvailable" in group && group.lastDateAvailable));
             setRelationOptions(options);
         } catch (cause) {
             if (requestId === optionsRequestId) setError(cause instanceof Error ? cause.message : String(cause));
@@ -761,11 +782,18 @@ export const DataPage: Component = () => {
         const service = finbase();
         const coll = spec();
         reloadVersion();
-        if (service && fullApp()) void loadRelationOptions(service, coll);
+        if (service && fullApp()) {
+            if (reconciliationOpen()) setError("");
+            void loadRelationOptions(service, coll);
+        }
     });
 
     createEffect(() => {
         const service = finbase();
+        if (reconciliationOpen()) {
+            listRequestId++;
+            return;
+        }
         const coll = spec();
         const filter = serverFilter();
         const sortValue = serverSort();
@@ -846,7 +874,7 @@ export const DataPage: Component = () => {
             minWidth: field.kind === "icon" ? 100 : 116,
             maxWidth: tableColumnMaxWidth(field),
             type: tableColumnType(field),
-            sortable: true,
+            sortable: field.name !== "last_transaction_at" || lastDateAvailable(),
             sortingOrder: ["asc", "desc"],
             pinned: index === 0 ? "left" : undefined,
             essential: index === 0,
@@ -894,7 +922,6 @@ export const DataPage: Component = () => {
         !["account", "owner", "type"].includes(field.name)
         && (field.kind === "select" || field.kind === "relation" || field.kind === "relation-many"),
     ));
-    const dateField = createMemo(() => spec().fields.find((field) => field.kind === "date" && field.listable));
     const hasAmount = createMemo(() => spec().fields.some((field) => field.name === "amount"));
 
     const filterOptions = createMemo(() => {
@@ -1005,96 +1032,17 @@ export const DataPage: Component = () => {
             </div>
         }>
         <div class="page-shell">
-            <div class="flex items-start justify-between gap-4 flex-wrap">
-                <button
-                    class="primary-button"
-                    onClick={() => setModal({record: null})}
-                >
-                    <FaSolidPlus/> Добавить
-                </button>
-                <Show when={collectionName() === "transactions"}>
-                    <div class="flex flex-wrap gap-2">
-                        <button type="button" class="secondary-button" onClick={downloadTransactionCsvExample}><Download size={15}/> Пример CSV</button>
-                        <label class="secondary-button cursor-pointer">
-                            <FileUp size={15}/> Импорт CSV
-                            <input class="hidden" type="file" accept=".csv,text/csv" onChange={(event) => void selectCsvFile(event)}/>
-                        </label>
-                    </div>
-                </Show>
-            </div>
-
-            <div class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-                <div class="flex flex-wrap items-center gap-2">
-                    <label class="relative min-w-56 flex-1">
-                        <Search size={16} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
-                        <input
-                            type="search"
-                            class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
-                            aria-label="Поиск по записям"
-                            placeholder={collectionName() === "transactions"
-                                ? "Описание, счёт, категория или сумма…"
-                                : `Искать в «${spec().plural.toLowerCase()}»…`}
-                            value={search()}
-                            onInput={(event) => setSearch(event.currentTarget.value)}
-                        />
-                    </label>
-                    <Show when={appliesAccountFilters()}>
-                        <AccountCurrencyFilter all accounts={accountOptions()} value={accountFilters().currency}
-                            onChange={currency => updateRouteParams({currency: currency || null, accounts: []})}/>
-                        <AccountFilterControls accounts={accountOptions()} users={ownerOptions()} filters={accountFilters()}
-                            onChange={patch => updateRouteParams({...patch})}/>
-                    </Show>
-                    <For each={filterFields()}>
-                        {(field) => (
-                            <SearchableSelect
-                                class="min-w-44"
-                                value={fieldFilters()[field.name] ?? ""}
-                                options={filterOptions().get(field.name) ?? []}
-                                onChange={value => updateRouteParams({[`f_${field.name}`]: value || null})}
-                                placeholder={`Все: ${field.label.toLowerCase()}`}
-                                emptyLabel={`Все: ${field.label.toLowerCase()}`}
-                            />
-                        )}
-                    </For>
-                    <Show when={dateField()}>
-                        <DatePicker class="w-40" value={fromDate()} onChange={value => updateRouteParams({from: value || null})} placeholder="Дата от"/>
-                        <DatePicker class="w-40" value={toDate()} onChange={value => updateRouteParams({to: value || null})} placeholder="Дата до"/>
-                    </Show>
-                    <Show when={hasAmount()}>
-                        <SearchableSelect
-                            class="min-w-44"
-                            value={amountKind()}
-                            options={[
-                                {value: "income", label: "Только доходы"},
-                                {value: "expense", label: "Только расходы"},
-                            ]}
-                            onChange={value => updateRouteParams({direction: value || null})}
-                            placeholder="Все движения"
-                            emptyLabel="Все движения"
-                        />
-                    </Show>
-                    <Show when={collectionName() === "accounts"}>
-                        <label class="filter-checkbox">
-                            <input type="checkbox" checked={hideZeroBalances()} onChange={event => updateRouteParams({hideZero: event.currentTarget.checked ? "1" : null})}/>
-                            Скрыть нулевые остатки
-                        </label>
-                    </Show>
-                    <Show when={hasActiveFilters()}>
-                        <button class="secondary-button" type="button" onClick={resetFilters}><RotateCcw size={15}/> Сбросить</button>
-                    </Show>
-                </div>
-            </div>
-
-            {/* Выбор коллекции */}
             <div class="segmented-control">
-                <For each={COLLECTIONS}>
+                <For each={tabs}>
                     {(coll) => (
                         <button
                             class={`segmented-control__item ${
-                                collectionName() === coll.collection
+                                (reconciliationOpen() ? "reconciliation" : collectionName()) === coll.collection
                                     ? "segmented-control__item--active"
                                     : ""
                             }`}
+                            type="button"
+                            aria-pressed={(reconciliationOpen() ? "reconciliation" : collectionName()) === coll.collection}
                             onClick={() => setCollectionName(coll.collection)}
                         >
                             {coll.plural}
@@ -1103,90 +1051,191 @@ export const DataPage: Component = () => {
                 </For>
             </div>
 
-            <Show when={error()}>
-                <div class="status-message status-message--error">{error()}</div>
-            </Show>
-
-            <Show when={loading()}>
-                <div class="flex justify-center py-8 text-blue-500 text-2xl">
-                    <FaSolidSpinner class="animate-spin"/>
+            <Show when={reconciliationOpen()} fallback={<>
+                <div class="flex items-start justify-between gap-4 flex-wrap">
+                    <button
+                        class="primary-button"
+                        onClick={() => setModal({record: null})}
+                    >
+                        <FaSolidPlus/> Добавить
+                    </button>
+                    <Show when={collectionName() === "transactions"}>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" class="secondary-button" onClick={downloadTransactionCsvExample}><Download size={15}/> Пример CSV</button>
+                            <label class="secondary-button cursor-pointer">
+                                <FileUp size={15}/> Импорт CSV
+                                <input class="hidden" type="file" accept=".csv,text/csv" onChange={(event) => void selectCsvFile(event)}/>
+                            </label>
+                        </div>
+                    </Show>
                 </div>
-            </Show>
 
-            <Show when={!loading() && records().length === 0 && !hasActiveFilters()}>
-                <div class="empty-state">
-                    <div class="empty-state__icon"><FaSolidDatabase/></div>
-                    <div class="font-semibold text-slate-700">В коллекции пока пусто</div>
-                    <div class="text-sm text-slate-400">Добавьте первую запись, чтобы она появилась здесь.</div>
+                <div class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label class="relative min-w-56 flex-1">
+                            <Search size={16} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
+                            <input
+                                type="search"
+                                class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+                                aria-label="Поиск по записям"
+                                placeholder={collectionName() === "transactions"
+                                    ? "Описание, счёт, категория или сумма…"
+                                    : `Искать в «${spec().plural.toLowerCase()}»…`}
+                                value={search()}
+                                onInput={(event) => setSearch(event.currentTarget.value)}
+                            />
+                        </label>
+                        <Show when={appliesAccountFilters()}>
+                            <AccountCurrencyFilter all accounts={accountOptions()} value={accountFilters().currency}
+                                onChange={currency => updateRouteParams({currency: currency || null, accounts: []})}/>
+                            <AccountFilterControls accounts={accountOptions()} users={ownerOptions()} filters={accountFilters()}
+                                onChange={patch => updateRouteParams({...patch})}/>
+                        </Show>
+                        <For each={filterFields()}>
+                            {(field) => (
+                                <SearchableSelect
+                                    class="min-w-44"
+                                    value={fieldFilters()[field.name] ?? ""}
+                                    options={filterOptions().get(field.name) ?? []}
+                                    onChange={value => updateRouteParams({[`f_${field.name}`]: value || null})}
+                                    placeholder={`Все: ${field.label.toLowerCase()}`}
+                                    emptyLabel={`Все: ${field.label.toLowerCase()}`}
+                                />
+                            )}
+                        </For>
+                        <Show when={dateField()}>
+                            <DatePicker class="w-40" value={fromDate()} onChange={value => updateRouteParams({from: value || null})} placeholder="Дата от"/>
+                            <DatePicker class="w-40" value={toDate()} onChange={value => updateRouteParams({to: value || null})} placeholder="Дата до"/>
+                        </Show>
+                        <Show when={hasAmount()}>
+                            <SearchableSelect
+                                class="min-w-44"
+                                value={amountKind()}
+                                options={[
+                                    {value: "income", label: "Только доходы"},
+                                    {value: "expense", label: "Только расходы"},
+                                ]}
+                                onChange={value => updateRouteParams({direction: value || null})}
+                                placeholder="Все движения"
+                                emptyLabel="Все движения"
+                            />
+                        </Show>
+                        <Show when={collectionName() === "accounts"}>
+                            <label class="filter-checkbox">
+                                <input type="checkbox" checked={hideZeroBalances()} onChange={event => updateRouteParams({hideZero: event.currentTarget.checked ? "1" : null})}/>
+                                Скрыть нулевые остатки
+                            </label>
+                        </Show>
+                        <Show when={hasActiveFilters()}>
+                            <button class="secondary-button" type="button" onClick={resetFilters}><RotateCcw size={15}/> Сбросить</button>
+                        </Show>
+                    </div>
                 </div>
-            </Show>
 
-            <Show when={!loading() && records().length === 0 && hasActiveFilters()}>
-                <div class="empty-state">
-                    <Search size={26} class="text-slate-300"/>
-                    <div class="font-semibold text-slate-700">Ничего не найдено</div>
-                    <button class="text-sm text-blue-600 hover:underline" onClick={resetFilters}>Сбросить фильтры</button>
-                </div>
-            </Show>
+                <Show when={error()}>
+                    <div class="status-message status-message--error">{error()}</div>
+                </Show>
 
-            <Show when={!loading() && records().length > 0}>
-                <div class="flex items-center justify-between text-xs text-slate-400">
-                    <span class="rounded-full bg-slate-100 px-2.5 py-1">Загружено: {records().length} из {totalItems()}</span>
-                </div>
-                <Show when={spec()} keyed>{(_currentSpec) => (
-                    <SimpleTable<DataTableRow>
-                        columns={tableColumns()}
-                        rows={tableRows()}
-                        getRowId={({row}) => row.id}
-                        maxHeight="min(70vh, 760px)"
-                        theme="custom"
-                        customTheme={compactTableTheme}
-                        icons={simpleTableIcons}
-                        autoExpandColumns
-                        columnResizing
-                        columnReordering
-                        enableColumnEditor
-                        hoverRowBackground
-                        hideFooter
-                        externalSortHandling
-                        initialSortColumn={dateField()?.name ?? spec().displayField}
-                        initialSortDirection={dateField() ? "desc" : "asc"}
-                        onSortChange={(nextSort) => {
-                            if (!nextSort) return;
-                            setSort({field: String(nextSort.key.accessor), direction: nextSort.direction});
-                        }}
-                        isLoading={loadingMore()}
-                        infiniteScrollThreshold={280}
-                        onLoadMore={loadNextPage}
+                <Show when={loading()}>
+                    <div class="flex justify-center py-8 text-blue-500 text-2xl">
+                        <FaSolidSpinner class="animate-spin"/>
+                    </div>
+                </Show>
+
+                <Show when={!loading() && records().length === 0 && !hasActiveFilters()}>
+                    <div class="empty-state">
+                        <div class="empty-state__icon"><FaSolidDatabase/></div>
+                        <div class="font-semibold text-slate-700">В коллекции пока пусто</div>
+                        <div class="text-sm text-slate-400">Добавьте первую запись, чтобы она появилась здесь.</div>
+                    </div>
+                </Show>
+
+                <Show when={!loading() && records().length === 0 && hasActiveFilters()}>
+                    <div class="empty-state">
+                        <Search size={26} class="text-slate-300"/>
+                        <div class="font-semibold text-slate-700">Ничего не найдено</div>
+                        <button class="text-sm text-blue-600 hover:underline" onClick={resetFilters}>Сбросить фильтры</button>
+                    </div>
+                </Show>
+
+                <Show when={!loading() && records().length > 0}>
+                    <div class="flex items-center justify-between text-xs text-slate-400">
+                        <span class="rounded-full bg-slate-100 px-2.5 py-1">Загружено: {records().length} из {totalItems()}</span>
+                    </div>
+                    <Show when={spec()} keyed>{(_currentSpec) => (
+                        <SimpleTable<DataTableRow>
+                            columns={tableColumns()}
+                            rows={tableRows()}
+                            getRowId={({row}) => row.id}
+                            maxHeight="min(70vh, 760px)"
+                            theme="custom"
+                            customTheme={compactTableTheme}
+                            icons={simpleTableIcons}
+                            autoExpandColumns
+                            columnResizing
+                            columnReordering
+                            enableColumnEditor
+                            hoverRowBackground
+                            hideFooter
+                            externalSortHandling
+                            initialSortColumn={sort().field}
+                            initialSortDirection={sort().direction}
+                            onSortChange={(nextSort) => {
+                                if (!nextSort) return;
+                                setSort({field: String(nextSort.key.accessor), direction: nextSort.direction});
+                            }}
+                            isLoading={loadingMore()}
+                            infiniteScrollThreshold={280}
+                            onLoadMore={loadNextPage}
+                        />
+                    )}</Show>
+                </Show>
+
+                <Show when={modal()}>
+                    <Show when={finbase()}>{(service) => (
+                        <RecordFormModal
+                            spec={spec()}
+                            record={modal()?.record ?? null}
+                            relationOptions={relationOptions()}
+                            saving={saving()}
+                            service={service()}
+                            onSave={save}
+                            onDelete={remove}
+                            onClose={() => setModal(null)}
+                        />
+                    )}</Show>
+                </Show>
+                <Show when={csvDialog()}>{(current) => (
+                    <TransactionCsvDialog
+                        filename={current().filename}
+                        preview={current().preview}
+                        importing={csvImporting()}
+                        progress={csvProgress()}
+                        importIssues={csvImportIssues()}
+                        onImport={() => void importCsv()}
+                        onClose={() => { if (!csvImporting()) setCsvDialog(null); }}
                     />
                 )}</Show>
+            </>}>
+                <Show when={finbase()} fallback={<div class="status-message">Подключите Finbase в настройках, чтобы сверять остатки.</div>}>
+                    {service => <>
+                        <Show when={error()}><div class="status-message status-message--error">{error()}</div></Show>
+                        <Show when={relationOptions().has("accounts")} fallback={
+                            <Show when={!error()}><p role="status" class="text-sm text-slate-500">Загрузка счетов…</p></Show>
+                        }>
+                            <div class="filter-panel">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <AccountCurrencyFilter all accounts={accountOptions()} value={accountFilters().currency}
+                                        onChange={currency => updateRouteParams({currency: currency || null, accounts: []})}/>
+                                    <AccountFilterControls accounts={accountOptions()} users={ownerOptions()} filters={accountFilters()}
+                                        onChange={patch => updateRouteParams({...patch})}/>
+                                </div>
+                            </div>
+                            <ReconciliationPanel service={service()} accounts={reconciliationAccounts()}/>
+                        </Show>
+                    </>}
+                </Show>
             </Show>
-
-            <Show when={modal()}>
-                <Show when={finbase()}>{(service) => (
-                    <RecordFormModal
-                        spec={spec()}
-                        record={modal()?.record ?? null}
-                        relationOptions={relationOptions()}
-                        saving={saving()}
-                        service={service()}
-                        onSave={save}
-                        onDelete={remove}
-                        onClose={() => setModal(null)}
-                    />
-                )}</Show>
-            </Show>
-            <Show when={csvDialog()}>{(current) => (
-                <TransactionCsvDialog
-                    filename={current().filename}
-                    preview={current().preview}
-                    importing={csvImporting()}
-                    progress={csvProgress()}
-                    importIssues={csvImportIssues()}
-                    onImport={() => void importCsv()}
-                    onClose={() => { if (!csvImporting()) setCsvDialog(null); }}
-                />
-            )}</Show>
         </div>
         </Show>
     );

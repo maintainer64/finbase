@@ -12,10 +12,19 @@ const ROUTES: TRoute[] = ["banks", "shops", "settings", "onboarding", "sync", "s
 const parseHash = () => {
     const raw = window.location.hash.replace(/^#\/?/, "");
     const [path, query] = raw.split("?");
-    return {
-        path,
-        params: new URLSearchParams(query ?? ""),
-    };
+    const params = new URLSearchParams(query);
+    if (path === "statistics" && params.get("reconcile") === "1") {
+        const next = new URLSearchParams({collection: "reconciliation"});
+        for (const key of [...ACCOUNT_FILTER_KEYS, "reconcileAccount", "checkpoint", "reconcileGroup"]) {
+            const value = params.get(key);
+            if (value) next.set(key, value);
+        }
+        const day = params.get("to");
+        if (day) next.set("reconcileDay", day);
+        window.history.replaceState(window.history.state, "", `#/data?${next}`);
+        return {path: "data", params: next};
+    }
+    return {path, params};
 };
 
 const initial = parseHash();

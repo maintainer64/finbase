@@ -50,18 +50,19 @@ func registerAutomation(app *pocketbase.PocketBase) {
 		return e.Next()
 	})
 
-	// balance — вычисляемое поле. Клиент может прислать его для совместимости,
-	// но backend всегда заменяет значение фактической суммой операций.
+	// Остаток и дата последней операции вычисляются по проводкам счёта.
 	app.OnRecordCreate("accounts").BindFunc(func(e *core.RecordEvent) error {
 		e.Record.Set("balance", 0)
+		e.Record.Set("last_transaction_at", "")
 		return e.Next()
 	})
 	app.OnRecordUpdate("accounts").BindFunc(func(e *core.RecordEvent) error {
-		total, err := calculatedAccountBalance(e.App, e.Record.Id)
+		summary, err := calculateAccountSummary(e.App, e.Record.Id)
 		if err != nil {
-			return fmt.Errorf("calculate account balance: %w", err)
+			return fmt.Errorf("calculate account summary: %w", err)
 		}
-		e.Record.Set("balance", total)
+		e.Record.Set("balance", summary.Balance)
+		e.Record.Set("last_transaction_at", summary.LastTransactionAt)
 		return e.Next()
 	})
 
@@ -81,7 +82,22 @@ func registerAutomation(app *pocketbase.PocketBase) {
 		if _, err := applyFirstMatchingRule(e.App, e.Record); err != nil {
 			return fmt.Errorf("apply transaction rule: %w", err)
 		}
-		return e.Next()
+		// Original() reflects the last load, which can predate several saves.
+		var previousAccount string
+		err := e.App.DB().NewQuery("SELECT account FROM transactions WHERE id = {:id}").
+			Bind(dbx.Params{"id": e.Record.Id}).Row(&previousAccount)
+		if err != nil {
+			return fmt.Errorf("read previous transaction account: %w", err)
+		}
+		if err := e.Next(); err != nil {
+			return err
+		}
+		if previousAccount != e.Record.GetString("account") {
+			if err := recalculateAccountBalance(e.App, previousAccount); err != nil {
+				log.Printf("Finbase summary recalculation failed for previous account %s: %v", previousAccount, err)
+			}
+		}
+		return nil
 	})
 
 	afterTransactionChange := func(e *core.RecordEvent) error {
@@ -99,15 +115,7 @@ func registerAutomation(app *pocketbase.PocketBase) {
 		return e.Next()
 	}
 	app.OnRecordAfterCreateSuccess("transactions").BindFunc(afterTransactionChange)
-	app.OnRecordAfterUpdateSuccess("transactions").BindFunc(func(e *core.RecordEvent) error {
-		oldAccountID := e.Record.Original().GetString("account")
-		if oldAccountID != "" && oldAccountID != e.Record.GetString("account") {
-			if err := recalculateAccountBalance(e.App, oldAccountID); err != nil {
-				log.Printf("Finbase balance recalculation failed for previous account %s: %v", oldAccountID, err)
-			}
-		}
-		return afterTransactionChange(e)
-	})
+	app.OnRecordAfterUpdateSuccess("transactions").BindFunc(afterTransactionChange)
 	app.OnRecordAfterDeleteSuccess("transactions").BindFunc(afterTransactionChange)
 
 	applyRuleToHistory := func(e *core.RecordEvent) error {
@@ -294,23 +302,28 @@ func recalculateAccountBalance(app core.App, accountID string) error {
 	if err != nil {
 		return err
 	}
-	total, err := calculatedAccountBalance(app, accountID)
+	summary, err := calculateAccountSummary(app, accountID)
 	if err != nil {
 		return err
 	}
-	if account.GetFloat("balance") == total {
+	if account.GetFloat("balance") == summary.Balance && account.GetString("last_transaction_at") == summary.LastTransactionAt {
 		return nil
 	}
-	account.Set("balance", total)
+	// The account update hook fills both fields from the ledger.
 	return app.Save(account)
 }
 
-func calculatedAccountBalance(app core.App, accountID string) (float64, error) {
-	var total float64
-	err := app.DB().NewQuery(
-		"SELECT coalesce(sum(amount), 0) FROM transactions WHERE account = {:account}",
-	).Bind(dbx.Params{"account": accountID}).Row(&total)
-	return total, err
+type accountSummary struct {
+	Balance           float64 `db:"balance"`
+	LastTransactionAt string  `db:"last_transaction_at"`
+}
+
+func calculateAccountSummary(app core.App, accountID string) (accountSummary, error) {
+	var summary accountSummary
+	err := app.DB().NewQuery(`SELECT coalesce(sum(amount), 0) AS balance,
+		coalesce(max(date), '') AS last_transaction_at FROM transactions WHERE account = {:account}`).
+		Bind(dbx.Params{"account": accountID}).One(&summary)
+	return summary, err
 }
 
 func recalculateAllAccountBalances(app core.App) error {

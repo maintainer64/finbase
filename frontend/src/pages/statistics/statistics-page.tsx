@@ -38,7 +38,6 @@ import {
 import {DynamicsDetailDialog} from "./dynamics-detail-dialog";
 import {BalanceChart, BalanceSeries} from "./balance-chart";
 import {CategoryDonut} from "./category-donut";
-import {ReconciliationPanel} from "./reconciliation-panel";
 import {STATISTICS_PERIODS as PERIODS} from "./statistics-period";
 import {statisticsQuery} from "./statistics-query";
 import type {QueryPatch} from "@/shared/query-params";
@@ -128,7 +127,6 @@ export const StatisticsPage: Component = () => {
 
     const query = createMemo(() => statisticsQuery(routeParams()));
     const bucket = () => query().bucket;
-    const reconciliationOpen = () => routeParams().get("reconcile") === "1";
     const updateQuery = (patch: QueryPatch) => {
         const {period, from, to} = query();
         updateRouteParams({period: period || "custom", from, to, ...patch});
@@ -603,14 +601,6 @@ export const StatisticsPage: Component = () => {
                         value={selectedCurrency()}
                         onChange={currency => updateQuery({currency, accounts: []})}
                     />
-                    <button
-                        type="button"
-                        class={`secondary-button ${reconciliationOpen() ? "secondary-button--active" : ""}`}
-                        aria-expanded={reconciliationOpen()}
-                        onClick={() => updateQuery({reconcile: reconciliationOpen() ? null : "1"})}
-                    >
-                        Сверка остатков
-                    </button>
                     <label class="filter-checkbox">
                         <input type="checkbox" checked={hideZeroLines()} onChange={event => updateQuery({hideZero: event.currentTarget.checked ? "1" : null})}/>
                         Скрыть нулевые линии
@@ -648,13 +638,6 @@ export const StatisticsPage: Component = () => {
                     />
                 </div>
             </div>
-
-            <Show when={reconciliationOpen() && finbase()}>
-                {service => <ReconciliationPanel service={service()}
-                    accounts={accounts().filter(account => effectiveAccounts().includes(account.id))
-                        .map(account => ({id: account.id, label: accountLabel(account)}))}
-                    initialDay={toDay()}/>}
-            </Show>
 
             <Show when={categories().length === 0 && filteredSplits().length > 0}>
                 <div class="status-message">Добавьте категории, чтобы увидеть структуру расходов.</div>
