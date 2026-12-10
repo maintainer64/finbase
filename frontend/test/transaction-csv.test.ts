@@ -63,3 +63,20 @@ describe("импорт операций CSV", () => {
         expect(preview.issues[0].message).toContain("Тег «Новый тег» не найден");
     });
 });
+
+describe("исходная валюта операции в CSV", () => {
+    it("разделяет проводку и исходную сумму и сохраняет направление списания", () => {
+        const preview = parseTransactionCsv(
+            "date;amount;currency;account;original_amount;original_currency\n"
+            + "29.08.2026;-79,65;BYN;СтатусБанк;25;usd\n"
+            + "29.08.2026;25;USD;СтатусБанк;;\n"
+            + "29.08.2026;-5;BYN;СтатусБанк;2;\n",
+            {accounts: [{id: "account", name: "СтатусБанк"}], categories: [], tags: []},
+        );
+        expect(preview.rows[0].transaction).toMatchObject({
+            amount: -79.65, currency: "BYN", original_amount: -25, original_currency: "USD",
+        });
+        expect(preview.rows[1].transaction).not.toHaveProperty("original_amount");
+        expect(preview.issues).toHaveLength(1);
+    });
+});

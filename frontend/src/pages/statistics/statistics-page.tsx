@@ -1,6 +1,6 @@
 import {batch, Component, createEffect, createMemo, createSignal, For, onMount, Show} from "solid-js";
 import {useSetting} from "@/shared/settings";
-import {currentRoute, routeParams} from "@/shared/routing";
+import {routeParams, updateRouteParams} from "@/shared/routing";
 import {
     FaSolidArrowLeft,
     FaSolidArrowTrendDown,
@@ -21,7 +21,9 @@ import {
     UserRecord,
 } from "@/shared/finbase/models";
 import {Space} from "@/components/ui/card";
-import {MultiSelect} from "./multi-select";
+import {MultiSelect} from "@/components/ui/multi-select";
+import {AccountCurrencyFilter, AccountFilterControls} from "@/components/ui/account-filters";
+import {accountCurrency, matchesAccountFilters} from "@/shared/finbase/account-filters";
 import {Sankey} from "./sankey";
 import {CategoryIcon} from "@/components/ui/category-icon";
 import {openFinbaseTab, useFullAppWindow} from "@/shared/open-finbase";
@@ -36,7 +38,10 @@ import {
 import {DynamicsDetailDialog} from "./dynamics-detail-dialog";
 import {BalanceChart, BalanceSeries} from "./balance-chart";
 import {CategoryDonut} from "./category-donut";
-import {STATISTICS_PERIODS as PERIODS, statisticsRangeFromParams} from "./statistics-period";
+import {ReconciliationPanel} from "./reconciliation-panel";
+import {STATISTICS_PERIODS as PERIODS} from "./statistics-period";
+import {statisticsQuery} from "./statistics-query";
+import type {QueryPatch} from "@/shared/query-params";
 import {DatePicker} from "@/components/ui/date-picker";
 import {formatMoney as fmtMoney, isZeroMoney} from "@/shared/finbase/money";
 import {excludedReportCategoryIds} from "./category-reporting";
@@ -90,27 +95,16 @@ const formatAccountDate = (value: string): string => {
     return Number.isNaN(date.getTime()) ? value : accountDateFmt.format(date);
 };
 
-const accountCurrency = (account: AccountRecord): string => (account.currency || "RUB").trim().toUpperCase();
-
 const DETAIL_LEVELS: {key: DynamicsBucket; label: string}[] = [
     {key: "year", label: "По годам"},
     {key: "month", label: "По месяцам"},
     {key: "week", label: "По неделям"},
 ];
 
-const GROUPS: {key: string; label: string}[] = [
-    {key: "checking", label: "Расчётные"},
-    {key: "savings", label: "Сберегательные"},
-    {key: "cash", label: "Наличные"},
-    {key: "credit", label: "Кредитные"},
-];
-
 const PALETTE = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16"];
 
 const WITHOUT_CATEGORY = "__without_category__";
 const WITHOUT_TAGS = "__without_tags__";
-const WITHOUT_OWNER = "__without_owner__";
-const WITHOUT_PROVIDER = "__without_provider__";
 const UNCATEGORIZED_CATEGORY: CategoryRecord = {
     id: WITHOUT_CATEGORY,
     name: "Без категории",
@@ -119,29 +113,6 @@ const UNCATEGORIZED_CATEGORY: CategoryRecord = {
     lucide_icon: "circle-help",
     excluded_from_reports: false,
 };
-
-const PROVIDER_LABELS: Record<string, string> = {
-    tbank: "Т-Банк",
-    sber: "Сбер",
-    yandex: "Яндекс-Банк",
-};
-
-const providerLabel = (provider: string): string => PROVIDER_LABELS[provider]
-    ? `${PROVIDER_LABELS[provider]} · ${provider}`
-    : provider;
-
-interface QueryState {
-    currency: string;
-    accounts: string[];
-    groups: string[];
-    categories: string[];
-    tags: string[];
-    owners: string[];
-    providers: string[];
-    period: string;
-    from: string;
-    to: string;
-}
 
 // ==================== Страница ====================
 
@@ -155,41 +126,12 @@ export const StatisticsPage: Component = () => {
     // Статистика работает только в полноэкранной вкладке (не в popup-окне).
     const standalone = useFullAppWindow();
 
-    // --- реакция на query-параметры ---
-    const query = createMemo<QueryState>(() => {
-        const p = routeParams();
-        const range = statisticsRangeFromParams(p);
-        return {
-            currency: (p.get("currency") || "RUB").toUpperCase(),
-            accounts: (p.get("accounts") ?? "").split(",").filter(Boolean),
-            groups: (p.get("groups") ?? "").split(",").filter(Boolean),
-            categories: (p.get("categories") ?? "").split(",").filter(Boolean),
-            tags: (p.get("tags") ?? "").split(",").filter(Boolean),
-            owners: (p.get("owners") ?? "").split(",").filter(Boolean),
-            providers: (p.get("providers") ?? "").split(",").filter(Boolean),
-            ...range,
-        };
-    });
-
-    const updateQuery = (patch: Partial<QueryState>) => {
-        const params = new URLSearchParams(routeParams().toString());
-        const set = (key: string, value: string[] | string) => {
-            if (Array.isArray(value) && value.length === 0) params.delete(key);
-            else if (Array.isArray(value)) params.set(key, value.join(","));
-            else if (value === "") params.delete(key);
-            else params.set(key, value);
-        };
-        if (patch.currency !== undefined) set("currency", patch.currency);
-        if (patch.accounts !== undefined) set("accounts", patch.accounts);
-        if (patch.groups !== undefined) set("groups", patch.groups);
-        if (patch.categories !== undefined) set("categories", patch.categories);
-        if (patch.tags !== undefined) set("tags", patch.tags);
-        if (patch.owners !== undefined) set("owners", patch.owners);
-        if (patch.providers !== undefined) set("providers", patch.providers);
-        if (patch.period !== undefined) set("period", patch.period);
-        if (patch.from !== undefined) set("from", patch.from);
-        if (patch.to !== undefined) set("to", patch.to);
-        window.location.hash = `/${currentRoute()}${params.toString() ? `?${params}` : ""}`;
+    const query = createMemo(() => statisticsQuery(routeParams()));
+    const bucket = () => query().bucket;
+    const reconciliationOpen = () => routeParams().get("reconcile") === "1";
+    const updateQuery = (patch: QueryPatch) => {
+        const {period, from, to} = query();
+        updateRouteParams({period: period || "custom", from, to, ...patch});
     };
 
     // активный пресет периода, совпадающий с выбранным диапазоном (или null при ручном выборе)
@@ -210,7 +152,6 @@ export const StatisticsPage: Component = () => {
     const [tags, setTags] = createSignal<TagRecord[]>([]);
     const [flows, setFlows] = createSignal<DailyFlowRecord[]>([]);
     const [splits, setSplits] = createSignal<FlowSplitRecord[]>([]);
-    const [bucket, setBucket] = createSignal<DynamicsBucket>("month");
     const [loading, setLoading] = createSignal(true);
     const [accountsLoading, setAccountsLoading] = createSignal(true);
     const [error, setError] = createSignal("");
@@ -222,38 +163,8 @@ export const StatisticsPage: Component = () => {
     let detailRequestId = 0;
 
     const selectedCurrency = createMemo(() => query().currency);
-    const currencyOptions = createMemo(() => [...new Set([
-        "RUB",
-        selectedCurrency(),
-        ...accounts().map(accountCurrency),
-    ])]
-        .filter(Boolean)
-        .sort((left, right) => left === "RUB" ? -1 : right === "RUB" ? 1 : left.localeCompare(right)));
-
     const accountsByCurrency = createMemo(() => accounts()
         .filter(account => accountCurrency(account) === selectedCurrency()));
-
-    // Счета выбранной валюты, прошедшие фильтры типа, владельца и банка.
-    const accountsByGroup = createMemo(() => {
-        const q = query();
-        const selectedOwners = q.owners.filter((id) => id !== WITHOUT_OWNER);
-        const includeWithoutOwner = q.owners.includes(WITHOUT_OWNER);
-        const selectedProviders = q.providers.filter((id) => id !== WITHOUT_PROVIDER);
-        const includeWithoutProvider = q.providers.includes(WITHOUT_PROVIDER);
-        return accountsByCurrency().filter(a =>
-            (q.groups.length === 0 || q.groups.includes(a.type))
-            && (q.owners.length === 0 || selectedOwners.includes(a.owner) || (includeWithoutOwner && !a.owner))
-            && (q.providers.length === 0
-                || selectedProviders.includes(a.provider_code)
-                || (includeWithoutProvider && !a.provider_code)),
-        );
-    });
-
-    const providerOptions = createMemo(() => [...new Set(accountsByCurrency()
-        .map(account => account.provider_code)
-        .filter(Boolean))]
-        .sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), "ru"))
-        .map(provider => ({id: provider, label: providerLabel(provider)})));
 
     const userById = createMemo(() => new Map(users().map((user) => [user.id, user])));
     const userName = (id: string): string => {
@@ -267,12 +178,10 @@ export const StatisticsPage: Component = () => {
         return parts.join(" · ");
     };
 
-    // выбранные счета, которые ещё существуют/проходят фильтр групп
-    const effectiveAccounts = createMemo(() => {
-        const q = query();
-        const visible = accountsByGroup();
-        const wanted = q.accounts.length ? q.accounts : visible.map(a => a.id);
-        return wanted.filter(id => visible.some(a => a.id === id));
+    const effectiveAccounts = createMemo(() => accounts()
+        .filter(account => matchesAccountFilters(account, query()))
+        .map(account => account.id), [], {
+        equals: (previous, next) => previous.length === next.length && previous.every((id, index) => id === next[index]),
     });
 
     const categoryMap = createMemo(() => new Map(categories().map(c => [c.id, c])));
@@ -579,8 +488,8 @@ export const StatisticsPage: Component = () => {
         return `${period} · ${detailTransactions().length} операций`;
     });
 
-    const [filtersOpen, setFiltersOpen] = createSignal(true);
-    const [hideZeroLines, setHideZeroLines] = createSignal(false);
+    const filtersOpen = () => query().filtersOpen;
+    const hideZeroLines = () => query().hideZero;
 
     // сумма расходов для санкей-диаграммы (по уже отфильтрованным сплитам)
     const expenseTotal = createMemo(() =>
@@ -588,14 +497,8 @@ export const StatisticsPage: Component = () => {
     );
 
     // --- круговая диаграмма категорий (с drilldown по подкатегориям) ---
-    const [drillLevel, setDrillLevel] = createSignal<string | null>(null);
-
-    // при смене фильтра категорий возвращаемся к корневому срезу
-    createEffect(() => {
-        const cats = query().categories;
-        void cats;
-        setDrillLevel(null);
-    });
+    const drillLevel = () => query().drill;
+    const setDrillLevel = (drill: string | null) => updateQuery({drill});
 
     const excludedDonutCategoryIds = createMemo(() => excludedReportCategoryIds(categories()));
 
@@ -695,18 +598,21 @@ export const StatisticsPage: Component = () => {
         <div class="page-shell">
             <div class="filter-panel">
                 <div class="flex flex-wrap items-center gap-2">
-                    <label class="flex items-center gap-2 text-xs font-medium text-slate-600">
-                        Валюта
-                        <select
-                            class="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800"
-                            value={selectedCurrency()}
-                            onChange={event => updateQuery({currency: event.currentTarget.value, accounts: []})}
-                        >
-                            <For each={currencyOptions()}>{currency => <option value={currency} selected={selectedCurrency() === currency}>{currency}</option>}</For>
-                        </select>
-                    </label>
+                    <AccountCurrencyFilter
+                        accounts={accounts()}
+                        value={selectedCurrency()}
+                        onChange={currency => updateQuery({currency, accounts: []})}
+                    />
+                    <button
+                        type="button"
+                        class={`secondary-button ${reconciliationOpen() ? "secondary-button--active" : ""}`}
+                        aria-expanded={reconciliationOpen()}
+                        onClick={() => updateQuery({reconcile: reconciliationOpen() ? null : "1"})}
+                    >
+                        Сверка остатков
+                    </button>
                     <label class="filter-checkbox">
-                        <input type="checkbox" checked={hideZeroLines()} onChange={event => setHideZeroLines(event.currentTarget.checked)}/>
+                        <input type="checkbox" checked={hideZeroLines()} onChange={event => updateQuery({hideZero: event.currentTarget.checked ? "1" : null})}/>
                         Скрыть нулевые линии
                     </label>
                     <button
@@ -714,50 +620,21 @@ export const StatisticsPage: Component = () => {
                         class="secondary-button"
                         aria-expanded={filtersOpen()}
                         aria-controls="statistics-filters"
-                        onClick={() => setFiltersOpen(open => !open)}
+                        onClick={() => updateQuery({filters: filtersOpen() ? "closed" : null})}
                     >
                         <FaSolidFilter/>
                         Фильтры
                     </button>
                 </div>
                 <div id="statistics-filters" class={filtersOpen() ? "flex flex-wrap items-center gap-2" : "hidden"}>
-                    <MultiSelect
-                        items={accountsByGroup().map(a => ({id: a.id, label: accountLabel(a)}))}
-                        selected={effectiveAccounts()}
-                        onChange={(ids) => updateQuery({accounts: ids})}
-                        placeholder="Счета…"
-                    />
-                    <MultiSelect
-                        items={GROUPS.map(g => ({id: g.key, label: g.label}))}
-                        selected={query().groups}
-                        onChange={(ids) => updateQuery({groups: ids})}
-                        placeholder="Группы счетов…"
-                    />
-                    <MultiSelect
-                        items={[
-                            {id: WITHOUT_PROVIDER, label: "Без провайдера", color: "#94a3b8"},
-                            ...providerOptions(),
-                        ]}
-                        selected={query().providers}
-                        onChange={(providers) => updateQuery({providers})}
-                        placeholder="Банки / провайдеры…"
-                    />
-                    <MultiSelect
-                        items={[
-                            {id: WITHOUT_OWNER, label: "Без пользователя", color: "#94a3b8"},
-                            ...users().map((user) => ({id: user.id, label: user.name || user.email || user.id})),
-                        ]}
-                        selected={query().owners}
-                        onChange={(owners) => updateQuery({owners})}
-                        placeholder="Пользователи…"
-                    />
+                    <AccountFilterControls accounts={accounts()} users={users()} filters={query()} onChange={patch => updateQuery({...patch})}/>
                     <MultiSelect
                         items={[
                             {id: WITHOUT_CATEGORY, label: "Без категории", color: "#94a3b8"},
                             ...categories().map(c => ({id: c.id, label: c.name, color: c.color, icon: c.lucide_icon})),
                         ]}
                         selected={query().categories}
-                        onChange={(ids) => updateQuery({categories: ids})}
+                        onChange={(ids) => updateQuery({categories: ids, drill: null})}
                         placeholder="Категории…"
                     />
                     <MultiSelect
@@ -771,6 +648,13 @@ export const StatisticsPage: Component = () => {
                     />
                 </div>
             </div>
+
+            <Show when={reconciliationOpen() && finbase()}>
+                {service => <ReconciliationPanel service={service()}
+                    accounts={accounts().filter(account => effectiveAccounts().includes(account.id))
+                        .map(account => ({id: account.id, label: accountLabel(account)}))}
+                    initialDay={toDay()}/>}
+            </Show>
 
             <Show when={categories().length === 0 && filteredSplits().length > 0}>
                 <div class="status-message">Добавьте категории, чтобы увидеть структуру расходов.</div>
@@ -808,7 +692,7 @@ export const StatisticsPage: Component = () => {
                                 <button
                                     type="button"
                                     class={`rounded-md px-2.5 py-1 text-xs transition ${bucket() === level.key ? "bg-white font-medium text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
-                                    onClick={() => setBucket(level.key)}
+                                    onClick={() => updateQuery({bucket: level.key === "month" ? null : level.key})}
                                 >
                                     {level.label}
                                 </button>
@@ -820,7 +704,7 @@ export const StatisticsPage: Component = () => {
                                 <DatePicker
                                     class="w-36"
                                     value={query().from}
-                                    onChange={(value) => updateQuery({period: "", from: value})}
+                                    onChange={(value) => updateQuery({period: "custom", from: value, to: query().to})}
                                 />
                             </div>
                             <div class="flex items-center gap-1">
@@ -828,7 +712,7 @@ export const StatisticsPage: Component = () => {
                                 <DatePicker
                                     class="w-36"
                                     value={query().to}
-                                    onChange={(value) => updateQuery({period: "", to: value})}
+                                    onChange={(value) => updateQuery({period: "custom", from: query().from, to: value})}
                                 />
                             </div>
                         </div>

@@ -7,7 +7,7 @@ import {
 import type {AccountType} from "@/shared/finbase/models";
 import {getCookieByName, getMaxTransactions} from "@/shared/utils";
 import {swFetch} from "@/shared/sw-fetch";
-import {getAccountName, getCurrencyCodeMap, getFullNotice, logItems} from "@/shared/providers/utils";
+import {getAccountName, getCurrencyCodeMap, getFullNotice, logItems, originalMoney} from "@/shared/providers/utils";
 import {logSync} from "@/shared/sync-log";
 
 const PREFIX = "tbank_";
@@ -133,13 +133,15 @@ export const tBankTransactions: ProviderAny = {
             if (operation?.status !== "OK") return;
             const title = operation?.description || operation?.brand?.name || operation?.spendingCategory?.name || "";
             const absoluteAmount = Math.abs(Number(operation?.accountAmount?.value || 0));
+            const amount = operation?.type === "Credit" ? absoluteAmount : -absoluteAmount;
             rows.push({
                 account: `${PREFIX}${operation?.account || operation?.payment?.bankAccountId}`,
                 category: "",
                 tags: [],
                 date: (new Date(operation?.operationTime?.milliseconds)).toISOString(),
-                amount: operation?.type === "Credit" ? absoluteAmount : -absoluteAmount,
+                amount,
                 currency: getCurrencyCodeMap(operation?.accountAmount?.currency?.name),
+                ...originalMoney(operation?.amount?.value, operation?.amount?.currency?.name, amount),
                 note: getFullNotice(
                     title,
                     operation?.brand?.name,

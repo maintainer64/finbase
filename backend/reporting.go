@@ -118,7 +118,19 @@ func configureReporting(app core.App) error {
 	if err != nil {
 		return err
 	}
-	operationGroupsQuery := `SELECT
+	operationGroupsQuery := operationGroupsSQL("")
+	if operationGroups.ViewQuery != operationGroupsQuery {
+		operationGroups.ViewQuery = operationGroupsQuery
+		if err := app.Save(operationGroups); err != nil {
+			return fmt.Errorf("save operation_groups transfers filter: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func operationGroupsSQL(accountCondition string) string {
+	return `SELECT
 		(row_number() over (order by x.transactions_count desc, x.group_key) - 1) as id,
 		x.group_key, x.name, x.transaction_type, x.transactions_count, x.total, x.first_date, x.last_date
 	FROM (
@@ -130,19 +142,11 @@ func configureReporting(app core.App) error {
 			min(t.date) as first_date,
 			max(t.date) as last_date
 		FROM transactions t JOIN accounts a ON a.id = t.account
-		WHERE coalesce(a.excluded_report_at, '') = ''
+		WHERE coalesce(a.excluded_report_at, '') = ''` + accountCondition + `
 			AND coalesce(t.category, '') = '' AND trim(coalesce(t.note, '')) != ''
 			AND NOT EXISTS (SELECT 1 FROM transfers tr WHERE tr.status = 'accepted'
 				AND (tr.inflow_transaction = t.id OR tr.outflow_transaction = t.id))
 		GROUP BY lower(t.note), case when t.amount >= 0 then 'income' else 'expense' end
 		HAVING count(*) >= 2
 	) x`
-	if operationGroups.ViewQuery != operationGroupsQuery {
-		operationGroups.ViewQuery = operationGroupsQuery
-		if err := app.Save(operationGroups); err != nil {
-			return fmt.Errorf("save operation_groups transfers filter: %w", err)
-		}
-	}
-
-	return nil
 }

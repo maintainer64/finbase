@@ -1,6 +1,7 @@
 import {Component, createMemo, For, Show} from "solid-js";
 import {AlertTriangle, CheckCircle2, Download, Upload, X} from "lucide-solid";
 import {FaSolidSpinner} from "solid-icons/fa";
+import {formatMoney} from "@/shared/finbase/money";
 import {downloadFile} from "@/shared/utils";
 import {TRANSACTION_CSV_EXAMPLE, type TransactionCsvIssue, type TransactionCsvPreview} from "./transaction-csv";
 import {SimpleTable, type SolidColumnDef} from "@simple-table/solid";
@@ -20,6 +21,8 @@ interface CsvPreviewGridRow {
     categoryTags: string;
     amount: number;
     currency: string;
+    originalAmount?: number;
+    originalCurrency?: string;
 }
 
 const CsvPreviewGrid: Component<{preview: TransactionCsvPreview}> = (props) => {
@@ -31,6 +34,8 @@ const CsvPreviewGrid: Component<{preview: TransactionCsvPreview}> = (props) => {
         categoryTags: `${row.source.category || "Без категории"}${row.source.tags ? ` · ${row.source.tags}` : ""}`,
         amount: Number(row.transaction.amount ?? 0),
         currency: String(row.transaction.currency ?? ""),
+        originalAmount: row.transaction.original_amount,
+        originalCurrency: row.transaction.original_currency,
     })));
     const columns = createMemo<SolidColumnDef<CsvPreviewGridRow>[]>(() => [
         {accessor: "line", label: "Строка", width: 76, type: "number", sortable: true},
@@ -50,7 +55,7 @@ const CsvPreviewGrid: Component<{preview: TransactionCsvPreview}> = (props) => {
         {accessor: "categoryTags", label: "Категория / теги", width: "auto", minWidth: 180, maxWidth: 300, type: "string", sortable: true, filterable: true},
         {
             accessor: "amount",
-            label: "Сумма",
+            label: "Сумма по счёту",
             width: "auto",
             minWidth: 130,
             maxWidth: 180,
@@ -58,14 +63,26 @@ const CsvPreviewGrid: Component<{preview: TransactionCsvPreview}> = (props) => {
             align: "right",
             sortable: true,
             filterable: true,
-            valueFormatter: ({value, row}) => `${Number(value ?? 0).toLocaleString("ru-RU")} ${row.currency}`,
+            valueFormatter: ({value, row}) => formatMoney(Number(value ?? 0), row.currency),
             useFormattedValueForClipboard: true,
             cellRenderer: ({row}) => (
                 <span class={`whitespace-nowrap font-semibold tabular-nums ${row.amount >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                    {row.amount.toLocaleString("ru-RU")} {row.currency}
+                    {formatMoney(row.amount, row.currency)}
                 </span>
             ),
         },
+        ...(rows().some(row => row.originalCurrency) ? [{
+            accessor: "originalAmount",
+            label: "Исходная сумма",
+            width: "auto",
+            minWidth: 130,
+            type: "number",
+            align: "right",
+            sortable: true,
+            valueFormatter: ({row}) => row.originalCurrency && row.originalAmount != null
+                ? formatMoney(row.originalAmount, row.originalCurrency) : "—",
+            useFormattedValueForClipboard: true,
+        } satisfies SolidColumnDef<CsvPreviewGridRow>] : []),
     ]);
 
     return (

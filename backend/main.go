@@ -15,6 +15,8 @@ func main() {
 	registerOIDC(app)
 	registerSessionGuard(app)
 	registerAutomation(app)
+	registerOperationGroupRoutes(app)
+	registerReconciliationRoutes(app)
 	registerDemoCommand(app)
 	registerDemoEnv(app)
 

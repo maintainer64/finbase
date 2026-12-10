@@ -15,6 +15,17 @@ export const getCurrencyCodeMap = (currency?: string): string => {
     return currency || "RUB";
 };
 
+export const originalMoney = (value: unknown, code: unknown, signedAmount: number) => {
+    if (typeof code !== "string" || !/^[A-Z]{3}$/i.test(code.trim())) return {};
+    if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "") return {};
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || (amount === 0 && signedAmount !== 0)) return {};
+    return {
+        original_amount: (signedAmount < 0 ? -1 : 1) * Math.abs(amount),
+        original_currency: getCurrencyCodeMap(code.trim().toUpperCase()),
+    };
+};
+
 /**
  * Диагностика ответа источника для лога синхронизации.
  *

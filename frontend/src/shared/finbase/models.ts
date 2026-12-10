@@ -58,8 +58,12 @@ export interface TransactionRecord extends PocketBaseRecord {
     category: string;
     tags: string[];
     date: string;
+    /** Сумма проводки в валюте счёта. */
     amount: number;
     currency: string;
+    /** Исходная сумма и валюта, когда их сообщил банк. */
+    original_amount?: number;
+    original_currency?: string;
     note: string;
     external_id: string;
 }
@@ -161,4 +165,34 @@ export interface PocketBaseListResponse<T extends PocketBaseRecord> {
     perPage: number;
     totalItems: number;
     totalPages: number;
+}
+
+export interface BalanceCheckpoint {
+    id: number;
+    account: string;
+    day: string;
+    created: string;
+    currency: string;
+    balance: number;
+    bankBalance: number | null;
+}
+
+export interface CheckpointOperation {
+    id: string;
+    day: string;
+    amount: number;
+    currency: string;
+    note: string;
+}
+
+export interface CheckpointChange {
+    before?: CheckpointOperation;
+    after?: CheckpointOperation;
+}
+
+export interface CheckpointComparison {
+    checkpoint: BalanceCheckpoint;
+    currentBalance: number;
+    currency: string;
+    changes: CheckpointChange[];
 }

@@ -5,7 +5,10 @@ import {useSetting} from "@/shared/settings";
 import {FinbaseService} from "@/shared/providers/services/finbase/finbase-service";
 import {PocketBaseRecord, TransactionRecord, WritableRecord} from "@/shared/finbase/models";
 import {COLLECTIONS, CollectionSpec, FieldSpec} from "./finbase-schema";
-import {MultiSelect} from "@/pages/statistics/multi-select";
+import {MultiSelect} from "@/components/ui/multi-select";
+import {AccountCurrencyFilter, AccountFilterControls} from "@/components/ui/account-filters";
+import {ACCOUNT_FILTER_KEYS, accountRecordFilter, readAccountFilters} from "@/shared/finbase/account-filters";
+import {routeParams, updateRouteParams} from "@/shared/routing";
 import {CategoryIcon, CategoryIconPicker} from "@/components/ui/category-icon";
 import {Download, FileUp, Maximize2, RefreshCw, RotateCcw, Search} from "lucide-solid";
 import {openFinbaseTab, useFullAppWindow} from "@/shared/open-finbase";
@@ -215,6 +218,7 @@ const RecordFormModal: Component<FormModalProps> = (props) => {
                         : toDateValue(String(raw ?? ""))];
                 }
                 if (field.kind === "relation-many") return [field.name, Array.isArray(raw) ? raw : []];
+                if (field.name === "original_amount" && !record.original_currency) return [field.name, ""];
                 return [field.name, raw ?? ""];
             }));
         }
@@ -351,6 +355,23 @@ const RecordFormModal: Component<FormModalProps> = (props) => {
                 payload[field.name] = value;
             }
         }
+        if (props.spec.collection === "transactions") {
+            const originalAmount = values().original_amount;
+            const originalCurrency = String(values().original_currency ?? "").trim().toUpperCase();
+            const hasOriginalAmount = originalAmount !== "" && originalAmount != null;
+            if (hasOriginalAmount !== Boolean(originalCurrency)) {
+                toast.error("Укажите вместе исходную сумму и валюту");
+                return;
+            }
+            if (originalCurrency && !/^[A-Z]{3}$/.test(originalCurrency)) {
+                toast.error("Исходная валюта должна быть трёхбуквенным кодом");
+                return;
+            }
+            if (originalCurrency || props.record?.original_currency) {
+                payload.original_currency = originalCurrency;
+                payload.original_amount = originalCurrency ? Number(originalAmount) : 0;
+            }
+        }
         props.onSave(payload);
     };
 
@@ -463,7 +484,7 @@ interface CellValueProps {
 const CellValue: Component<CellValueProps> = (props) => {
     const raw = () => props.record[props.field.name];
 
-    const isMoney = () => props.field.kind === "number" && ["amount", "balance"].includes(props.field.name);
+    const isMoney = () => props.field.kind === "number" && ["amount", "balance", "original_amount"].includes(props.field.name);
     const moneyClass = (): string => {
         const value = Number(raw() ?? 0);
         if (isZeroMoney(value)) return "text-slate-400";
@@ -472,6 +493,7 @@ const CellValue: Component<CellValueProps> = (props) => {
 
     const text = createMemo<string>(() => {
         const value = raw();
+        if (props.field.name === "original_amount" && !props.record.original_currency) return "";
         if (value === null || value === undefined || value === "") return "";
         if (props.field.kind === "relation") {
             return props.relLabels.get(props.field.relation!)?.find((o) => o.id === String(value))?.label ?? "—";
@@ -538,7 +560,14 @@ export const DataPage: Component = () => {
         () => (finbaseUrl() ? new FinbaseService(finbaseUrl(), finbaseToken()) : null),
     );
 
-    const [collectionName, setCollectionName] = createSignal<string>("categories");
+    const collectionName = createMemo(() => {
+        const collection = routeParams().get("collection");
+        return COLLECTIONS.find(item => item.collection === collection)?.collection ?? "categories";
+    });
+    const setCollectionName = (collection: string) => updateRouteParams({
+        collection, q: null, from: null, to: null, direction: null, hideZero: null, sort: null,
+        ...Object.fromEntries([...routeParams().keys()].filter(key => key.startsWith("f_")).map(key => [key, null])),
+    });
     const spec = createMemo<CollectionSpec>(
         () => COLLECTIONS.find((c) => c.collection === collectionName()) ?? COLLECTIONS[0],
     );
@@ -557,35 +586,49 @@ export const DataPage: Component = () => {
     const [csvImporting, setCsvImporting] = createSignal(false);
     const [csvProgress, setCsvProgress] = createSignal({completed: 0, total: 0});
     const [csvImportIssues, setCsvImportIssues] = createSignal<TransactionCsvIssue[]>([]);
-    const [search, setSearch] = createSignal("");
-    const [debouncedSearch, setDebouncedSearch] = createSignal("");
-    const [fieldFilters, setFieldFilters] = createSignal<Record<string, string>>({});
-    const [fromDate, setFromDate] = createSignal("");
-    const [toDate, setToDate] = createSignal("");
-    const [amountKind, setAmountKind] = createSignal<"" | "income" | "expense">("");
-    const [hideZeroBalances, setHideZeroBalances] = createSignal(false);
-    const [sort, setSort] = createSignal<{field: string; direction: "asc" | "desc"}>({field: "name", direction: "asc"});
+    const search = () => routeParams().get("q") ?? "";
+    const setSearch = (q: string) => updateRouteParams({q: q || null}, true);
+    const [debouncedSearch, setDebouncedSearch] = createSignal(untrack(() => ({collection: collectionName(), value: search().trim()})));
+    const fieldFilters = createMemo(() => Object.fromEntries(
+        [...routeParams()].filter(([key]) => key.startsWith("f_")).map(([key, value]) => [key.slice(2), value]),
+    ));
+    const parseDay = (key: "from" | "to") => {
+        const value = routeParams().get(key) ?? "";
+        return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) ? value : "";
+    };
+    const fromDate = () => parseDay("from");
+    const toDate = () => parseDay("to");
+    const amountKind = () => {
+        const value = routeParams().get("direction");
+        return value === "income" || value === "expense" ? value : "";
+    };
+    const hideZeroBalances = () => routeParams().get("hideZero") === "1";
+    const accountFilters = createMemo(() => readAccountFilters(routeParams()));
+    const appliesAccountFilters = () => collectionName() === "accounts" || collectionName() === "transactions" || collectionName() === "transfers";
+    const accountOptions = createMemo(() => (relationOptions().get("accounts") ?? []).map(item => ({
+        id: item.id, name: item.label, type: item.accountType ?? "", provider_code: item.providerCode ?? "",
+        owner: item.owner ?? "", currency: item.currency ?? "", disabled_at: item.disabledAt,
+    })));
+    const ownerOptions = createMemo(() => (relationOptions().get("users") ?? []).map(item => ({id: item.id, name: item.label})));
+    const sort = createMemo<{field: string; direction: "asc" | "desc"}>(() => {
+        const value = routeParams().get("sort") ?? "";
+        const field = value.replace(/^-/, "");
+        if (spec().fields.some(item => item.listable && item.name === field)) {
+            return {field, direction: value.startsWith("-") ? "desc" : "asc"};
+        }
+        const date = spec().fields.find(item => item.kind === "date" && item.listable);
+        return {field: date?.name ?? spec().displayField, direction: date ? "desc" : "asc"};
+    });
+    const setSort = (value: {field: string; direction: "asc" | "desc"}) =>
+        updateRouteParams({sort: `${value.direction === "desc" ? "-" : ""}${value.field}`});
     const [reloadVersion, setReloadVersion] = createSignal(0);
     let listRequestId = 0;
     let optionsRequestId = 0;
 
     createEffect(() => {
-        collectionName();
-        setSearch("");
-        setDebouncedSearch("");
-        setFieldFilters({});
-        setFromDate("");
-        setToDate("");
-        setAmountKind("");
-        setHideZeroBalances(false);
-        const current = spec();
-        const date = current.fields.find((field) => field.kind === "date" && field.listable);
-        setSort({field: date?.name ?? current.displayField, direction: date ? "desc" : "asc"});
-    });
-
-    createEffect(() => {
-        const value = search();
-        const timer = window.setTimeout(() => setDebouncedSearch(value.trim()), 250);
+        const value = search().trim();
+        const collection = collectionName();
+        const timer = window.setTimeout(() => setDebouncedSearch({collection, value}), 250);
         onCleanup(() => window.clearTimeout(timer));
     });
 
@@ -594,7 +637,8 @@ export const DataPage: Component = () => {
         const needsOptions = [...new Set(coll.fields
             .filter((f) => f.relation)
             .map((f) => f.relation!)
-            .concat(coll.collection === "transfers" ? ["accounts", "categories", "tags"] : []))];
+            .concat(coll.collection === "transfers" ? ["categories", "tags"] : [])
+            .concat(["accounts", "transactions", "transfers"].includes(coll.collection) ? ["accounts", "users"] : []))];
         try {
             const optionGroups = await Promise.all(needsOptions.map((rel) => {
                 if (rel === "users") {
@@ -626,6 +670,9 @@ export const DataPage: Component = () => {
                         if (rel === "accounts") {
                             relationOption.providerCode = String(item.provider_code ?? "");
                             relationOption.currency = String(item.currency ?? "");
+                            relationOption.accountType = String(item.type ?? "");
+                            relationOption.owner = String(item.owner ?? "");
+                            relationOption.disabledAt = String(item.disabled_at ?? "");
                         }
                         if (rel === "transactions") {
                             relationOption.account = String(item.account ?? "");
@@ -633,6 +680,8 @@ export const DataPage: Component = () => {
                             relationOption.currency = String(item.currency ?? "");
                             relationOption.date = String(item.date ?? "");
                             relationOption.externalId = String(item.external_id ?? "");
+                            relationOption.originalCurrency = String(item.original_currency ?? "");
+                            if (relationOption.originalCurrency) relationOption.originalAmount = Number(item.original_amount);
                         }
                         return relationOption;
                     }),
@@ -647,15 +696,18 @@ export const DataPage: Component = () => {
         }
     };
 
-    const serverFilter = createMemo(() => buildDataFilter(
-        spec(),
-        debouncedSearch(),
-        fieldFilters(),
-        fromDate(),
-        toDate(),
-        amountKind(),
-        {hideZeroBalances: hideZeroBalances(), relationOptions: relationOptions()},
-    ));
+    const serverFilter = createMemo(() => {
+        const collection = collectionName();
+        const accountScope = collection === "accounts" || collection === "transactions" || collection === "transfers"
+            ? accountRecordFilter(accountFilters(), collection) : "";
+        const pendingSearch = debouncedSearch();
+        const operationFilters = buildDataFilter(
+            spec(), pendingSearch.collection === collection ? pendingSearch.value : search().trim(),
+            fieldFilters(), fromDate(), toDate(), amountKind(),
+            {hideZeroBalances: hideZeroBalances(), relationOptions: relationOptions()},
+        );
+        return [accountScope, operationFilters].filter(Boolean).join(" && ");
+    });
     const serverSort = createMemo(() => `${sort().direction === "desc" ? "-" : ""}${sort().field}`);
     const hasMore = createMemo(() => page() < totalPages());
 
@@ -839,7 +891,8 @@ export const DataPage: Component = () => {
         },
     ]);
     const filterFields = createMemo(() => listableFields().filter((field) =>
-        field.kind === "select" || field.kind === "relation" || field.kind === "relation-many",
+        !["account", "owner", "type"].includes(field.name)
+        && (field.kind === "select" || field.kind === "relation" || field.kind === "relation-many"),
     ));
     const dateField = createMemo(() => spec().fields.find((field) => field.kind === "date" && field.listable));
     const hasAmount = createMemo(() => spec().fields.some((field) => field.name === "amount"));
@@ -864,17 +917,17 @@ export const DataPage: Component = () => {
     });
 
     const hasActiveFilters = createMemo(() => Boolean(
-        search() || fromDate() || toDate() || amountKind() || hideZeroBalances() || Object.values(fieldFilters()).some(Boolean),
+        search() || fromDate() || toDate() || amountKind() || hideZeroBalances() || Object.values(fieldFilters()).some(Boolean)
+        || (appliesAccountFilters() && ACCOUNT_FILTER_KEYS.some(key => routeParams().get(key))),
     ));
 
     const resetFilters = () => {
-        setSearch("");
-        setDebouncedSearch("");
-        setFieldFilters({});
-        setFromDate("");
-        setToDate("");
-        setAmountKind("");
-        setHideZeroBalances(false);
+        setDebouncedSearch({collection: collectionName(), value: ""});
+        updateRouteParams({
+            q: null, from: null, to: null, direction: null, hideZero: null,
+            ...Object.fromEntries(Object.keys(fieldFilters()).map(key => [`f_${key}`, null])),
+            ...Object.fromEntries(appliesAccountFilters() ? ACCOUNT_FILTER_KEYS.map(key => [key, null]) : []),
+        });
     };
 
     const selectCsvFile = async (event: Event) => {
@@ -985,21 +1038,27 @@ export const DataPage: Component = () => {
                             onInput={(event) => setSearch(event.currentTarget.value)}
                         />
                     </label>
+                    <Show when={appliesAccountFilters()}>
+                        <AccountCurrencyFilter all accounts={accountOptions()} value={accountFilters().currency}
+                            onChange={currency => updateRouteParams({currency: currency || null, accounts: []})}/>
+                        <AccountFilterControls accounts={accountOptions()} users={ownerOptions()} filters={accountFilters()}
+                            onChange={patch => updateRouteParams({...patch})}/>
+                    </Show>
                     <For each={filterFields()}>
                         {(field) => (
                             <SearchableSelect
                                 class="min-w-44"
                                 value={fieldFilters()[field.name] ?? ""}
                                 options={filterOptions().get(field.name) ?? []}
-                                onChange={(value) => setFieldFilters((current) => ({...current, [field.name]: value}))}
+                                onChange={value => updateRouteParams({[`f_${field.name}`]: value || null})}
                                 placeholder={`Все: ${field.label.toLowerCase()}`}
                                 emptyLabel={`Все: ${field.label.toLowerCase()}`}
                             />
                         )}
                     </For>
                     <Show when={dateField()}>
-                        <DatePicker class="w-40" value={fromDate()} onChange={setFromDate} placeholder="Дата от"/>
-                        <DatePicker class="w-40" value={toDate()} onChange={setToDate} placeholder="Дата до"/>
+                        <DatePicker class="w-40" value={fromDate()} onChange={value => updateRouteParams({from: value || null})} placeholder="Дата от"/>
+                        <DatePicker class="w-40" value={toDate()} onChange={value => updateRouteParams({to: value || null})} placeholder="Дата до"/>
                     </Show>
                     <Show when={hasAmount()}>
                         <SearchableSelect
@@ -1009,14 +1068,14 @@ export const DataPage: Component = () => {
                                 {value: "income", label: "Только доходы"},
                                 {value: "expense", label: "Только расходы"},
                             ]}
-                            onChange={(value) => setAmountKind(value as "" | "income" | "expense")}
+                            onChange={value => updateRouteParams({direction: value || null})}
                             placeholder="Все движения"
                             emptyLabel="Все движения"
                         />
                     </Show>
                     <Show when={collectionName() === "accounts"}>
                         <label class="filter-checkbox">
-                            <input type="checkbox" checked={hideZeroBalances()} onChange={event => setHideZeroBalances(event.currentTarget.checked)}/>
+                            <input type="checkbox" checked={hideZeroBalances()} onChange={event => updateRouteParams({hideZero: event.currentTarget.checked ? "1" : null})}/>
                             Скрыть нулевые остатки
                         </label>
                     </Show>

@@ -66,12 +66,18 @@ func registerAutomation(app *pocketbase.PocketBase) {
 	})
 
 	app.OnRecordCreate("transactions").BindFunc(func(e *core.RecordEvent) error {
+		if err := normalizeOriginalMoney(e.Record); err != nil {
+			return err
+		}
 		if _, err := applyFirstMatchingRule(e.App, e.Record); err != nil {
 			return fmt.Errorf("apply transaction rule: %w", err)
 		}
 		return e.Next()
 	})
 	app.OnRecordUpdate("transactions").BindFunc(func(e *core.RecordEvent) error {
+		if err := normalizeOriginalMoney(e.Record); err != nil {
+			return err
+		}
 		if _, err := applyFirstMatchingRule(e.App, e.Record); err != nil {
 			return fmt.Errorf("apply transaction rule: %w", err)
 		}
@@ -154,6 +160,9 @@ func registerAutomation(app *pocketbase.PocketBase) {
 		if err := recalculateAllAccountBalances(e.App); err != nil {
 			return fmt.Errorf("recalculate Finbase balances: %w", err)
 		}
+		if err := detectExistingCurrencyTransfers(e.App, transferWindow()); err != nil {
+			return fmt.Errorf("detect Finbase currency transfers: %w", err)
+		}
 		return e.Next()
 	})
 }
@@ -178,11 +187,8 @@ func validateTransferPair(app core.App, transfer *core.Record) error {
 	if inflowAmount <= 0 || outflowAmount >= 0 {
 		return errors.New("перевод должен содержать одно поступление и один расход")
 	}
-	if math.Abs(inflowAmount+outflowAmount) > 0.000001 {
-		return errors.New("суммы поступления и расхода перевода должны совпадать")
-	}
-	if inflow.GetString("currency") != outflow.GetString("currency") {
-		return errors.New("валюта поступления и расхода перевода должна совпадать")
+	if inflow.GetString("currency") == outflow.GetString("currency") && math.Abs(inflowAmount+outflowAmount) > 0.000001 {
+		return errors.New("суммы поступления и расхода перевода в одной валюте должны совпадать")
 	}
 	if inflow.GetString("account") == outflow.GetString("account") {
 		return errors.New("перевод должен связывать разные счета")
@@ -546,45 +552,89 @@ func transferPairExists(app core.App, inflowID, outflowID string) bool {
 	return err == nil
 }
 
+func normalizeOriginalMoney(record *core.Record) error {
+	currency := strings.ToUpper(strings.TrimSpace(record.GetString("original_currency")))
+	original := record.GetFloat("original_amount")
+	amount := record.GetFloat("amount")
+	if currency == "" && original != 0 {
+		return errors.New("укажите валюту исходной суммы")
+	}
+	if currency != "" && original == 0 && amount != 0 {
+		return errors.New("укажите исходную сумму")
+	}
+	record.Set("original_currency", currency)
+	record.Set("original_amount", math.Copysign(math.Abs(original), amount))
+	return nil
+}
+
+func detectExistingCurrencyTransfers(app core.App, window time.Duration) error {
+	// В том числе проводки из старых выписок, восстановленные миграцией.
+	records, err := app.FindRecordsByFilter("transactions",
+		"category = '' && original_currency != '' && original_currency != currency", "date, id", 0, 0)
+	if err != nil {
+		return err
+	}
+	for _, record := range records {
+		if err := detectTransfer(app, record, window); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func detectTransfer(app core.App, transaction *core.Record, window time.Duration) error {
 	amount := transaction.GetFloat("amount")
+	currency := transaction.GetString("currency")
 	date := transaction.GetDateTime("date")
 	if amount == 0 || date.IsZero() || transaction.GetString("category") != "" || transactionHasActiveTransfer(app, transaction.Id) {
 		return nil
 	}
+	account, err := app.FindRecordById("accounts", transaction.GetString("account"))
+	if err != nil {
+		return err
+	}
+	// Для конвертации сравниваем две суммы в общей валюте. Сам по себе курс,
+	// рассчитанный из двух произвольных строк, не подтверждает перевод.
+	matches := "(currency = {:currency} && amount = {:opposite})"
+	params := dbx.Params{
+		"id": transaction.Id, "account": account.Id, "currency": currency, "opposite": -amount,
+		"from": date.Time().Add(-window), "to": date.Time().Add(window),
+	}
+	if owner := account.GetString("owner"); owner != "" {
+		params["owner"] = owner
+		fx := "(original_currency = {:currency} && original_amount = {:opposite})"
+		if originalCurrency := transaction.GetString("original_currency"); originalCurrency != "" && originalCurrency != currency {
+			params["originalCurrency"] = originalCurrency
+			params["originalOpposite"] = -transaction.GetFloat("original_amount")
+			fx += " || (currency = {:originalCurrency} && amount = {:originalOpposite})"
+		}
+		matches += " || (currency != {:currency} && account.owner = {:owner} && (" + fx + "))"
+	}
 	candidates, err := app.FindRecordsByFilter(
 		"transactions",
-		"id != {:id} && category = '' && account != {:account} && currency = {:currency} && amount = {:opposite} && date >= {:from} && date <= {:to}",
-		"date",
-		0,
-		0,
-		dbx.Params{
-			"id": transaction.Id, "account": transaction.GetString("account"),
-			"currency": transaction.GetString("currency"), "opposite": -amount,
-			"from": date.Time().Add(-window), "to": date.Time().Add(window),
-		},
+		"id != {:id} && category = '' && account != {:account} && date >= {:from} && date <= {:to} && ("+matches+")",
+		"date, id", 0, 0, params,
 	)
 	if err != nil {
 		return err
 	}
-	available := make([]*core.Record, 0, len(candidates))
+	var inflow, outflow *core.Record
 	for _, candidate := range candidates {
-		inflow, outflow := transaction, candidate
+		potentialIn, potentialOut := transaction, candidate
 		if amount < 0 {
-			inflow, outflow = candidate, transaction
+			potentialIn, potentialOut = candidate, transaction
 		}
-		if transactionHasActiveTransfer(app, candidate.Id) || transferPairExists(app, inflow.Id, outflow.Id) {
+		if candidate.GetFloat("amount")*amount >= 0 ||
+			transactionHasActiveTransfer(app, candidate.Id) || transferPairExists(app, potentialIn.Id, potentialOut.Id) {
 			continue
 		}
-		available = append(available, candidate)
+		if inflow != nil {
+			return nil
+		}
+		inflow, outflow = potentialIn, potentialOut
 	}
-	if len(available) != 1 {
+	if inflow == nil {
 		return nil
-	}
-	candidate := available[0]
-	inflow, outflow := transaction, candidate
-	if amount < 0 {
-		inflow, outflow = candidate, transaction
 	}
 	transfers, err := app.FindCollectionByNameOrId("transfers")
 	if err != nil {
@@ -595,6 +645,13 @@ func detectTransfer(app core.App, transaction *core.Record, window time.Duration
 	record.Set("outflow_transaction", outflow.Id)
 	record.Set("status", "pending")
 	difference := inflow.GetDateTime("date").Time().Sub(outflow.GetDateTime("date").Time()).Abs().Round(time.Minute)
-	record.Set("notes", fmt.Sprintf("Автоопределение: одинаковая сумма, разница %s", difference))
-	return app.Save(record)
+	reason := "одинаковая сумма"
+	if inflow.GetString("currency") != outflow.GetString("currency") {
+		reason = "конвертация валюты"
+	}
+	record.Set("notes", fmt.Sprintf("Автоопределение: %s, разница %s", reason, difference))
+	if err := app.Save(record); err != nil && !transferPairExists(app, inflow.Id, outflow.Id) {
+		return err
+	}
+	return nil
 }

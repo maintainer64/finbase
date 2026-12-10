@@ -2,7 +2,7 @@ import {Account, OnProgress, ProviderAny, ProviderParams, Transaction} from "../
 import {getCookieByName, getMaxTransactions} from "@/shared/utils";
 import {swFetch} from "@/shared/sw-fetch";
 import {logSync} from "@/shared/sync-log";
-import {getAccountName, getCurrencyCodeMap, getFullNotice, logItems, filterByConfig} from "@/shared/providers/utils";
+import {getAccountName, getCurrencyCodeMap, getFullNotice, logItems, filterByConfig, originalMoney} from "@/shared/providers/utils";
 
 
 const PREFIX_BANK = "yandex_";
@@ -241,14 +241,21 @@ export const yandexBankTransactions: ProviderAny = {
             const plain = operation?.title?.plain;
             const compound = operation?.title?.compound?.firstPart && operation?.title?.compound?.secondPart ? `${operation?.title?.compound?.firstPart}->${operation?.title?.compound?.secondPart}` : '';
             const account = accounts.find((account) => operation?.id?.includes(account.external_id.replace(PREFIX_BANK, '')))
-            const absoluteAmount = Math.abs(parseFloat(operation?.amount?.money?.amount || "0.00"));
+            const posted = operation?.accountAmount;
+            const execution = operation?.amount?.money;
+            const hasPostedAmount = posted?.amount != null && String(posted.amount).trim() !== ""
+                && Number.isFinite(Number(posted.amount));
+            const absoluteAmount = Math.abs(Number(hasPostedAmount ? posted.amount : execution?.amount ?? 0));
+            const amount = operation?.direction === "CREDIT" ? absoluteAmount : -absoluteAmount;
+            const originalCurrency = typeof execution?.currency === "string" ? execution.currency : execution?.currency?.name;
             rows.push({
                 account: account?.external_id || `${PREFIX_BANK}${await generateHashAccount(yandexLogin, "CARD")}`,
                 category: "",
                 tags: [],
                 date: (new Date(operation?.date)).toISOString(),
-                amount: operation?.direction === "CREDIT" ? absoluteAmount : -absoluteAmount,
-                currency: getCurrencyCodeMap(operation?.accountAmount?.currency?.name),
+                amount,
+                currency: getCurrencyCodeMap(posted?.currency?.name),
+                ...(hasPostedAmount ? originalMoney(execution?.amount, originalCurrency, amount) : {}),
                 note: getFullNotice(
                     compound || plain || operation?.description || "",
                     operation?.comment,

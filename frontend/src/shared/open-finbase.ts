@@ -1,3 +1,4 @@
+import {currentRoute, routeParams} from "@/shared/routing";
 import {Accessor, createSignal, onCleanup, onMount} from "solid-js";
 
 const FULL_APP_BREAKPOINT = 700;
@@ -25,7 +26,8 @@ export const useFullAppWindow = (): Accessor<boolean> => {
 export const openFinbaseTab = (route: "statistics" | "data" | "automation" | "settings" = "statistics") => {
     const chromeApi = (window as unknown as ChromeLikeWindow).chrome;
     const base = chromeApi?.runtime?.getURL?.("index.html") ?? window.location.href.split("#")[0];
-    const target = `${base}#/${route}`;
+    const query = currentRoute() === route ? routeParams().toString() : "";
+    const target = `${base}#/${route}${query ? `?${query}` : ""}`;
     try {
         if (chromeApi?.tabs?.create) chromeApi.tabs.create({url: target});
         else window.open(target, "_blank", "noopener,noreferrer");

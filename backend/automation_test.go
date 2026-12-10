@@ -97,20 +97,20 @@ func TestAcceptedTransferAssignsSystemCategory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	createAccount := func(name, externalID string) *core.Record {
+	createAccount := func(name, externalID, currency string) *core.Record {
 		record := core.NewRecord(accounts)
 		record.Set("name", name)
 		record.Set("type", "checking")
 		record.Set("owner", user.Id)
-		record.Set("currency", "RUB")
+		record.Set("currency", currency)
 		record.Set("external_id", externalID)
 		if err := app.Save(record); err != nil {
 			t.Fatal(err)
 		}
 		return record
 	}
-	from := createAccount("Источник", "transfer-test-from")
-	to := createAccount("Получатель", "transfer-test-to")
+	from := createAccount("Источник", "transfer-test-from", "RUB")
+	to := createAccount("Получатель", "transfer-test-to", "RUB")
 
 	transactions, err := app.FindCollectionByNameOrId("transactions")
 	if err != nil {
@@ -121,7 +121,7 @@ func TestAcceptedTransferAssignsSystemCategory(t *testing.T) {
 		record.Set("account", account.Id)
 		record.Set("date", date)
 		record.Set("amount", amount)
-		record.Set("currency", "RUB")
+		record.Set("currency", account.GetString("currency"))
 		record.Set("note", "Внутренний перевод")
 		record.Set("external_id", externalID)
 		if err := app.Save(record); err != nil {
@@ -233,4 +233,43 @@ func TestAcceptedTransferAssignsSystemCategory(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("uncategorized pair produced %d pending transfers; want 1", len(pending))
 	}
+
+	t.Run("matches BYN to USD using the original amount", func(t *testing.T) {
+		byn := createAccount("СтатусБанк BYN", "statusbank-test-byn", "BYN")
+		usd := createAccount("СтатусБанк USD", "statusbank-test-usd", "USD")
+		out := createTransaction(byn, -79.65, "2026-08-29 12:03:34.000Z", "statusbank-test-out")
+		in := createTransaction(usd, 25, "2026-08-29 12:03:34.000Z", "statusbank-test-in")
+		out.Set("original_amount", 25)
+		out.Set("original_currency", "usd")
+		if err := app.Save(out); err != nil {
+			t.Fatal(err)
+		}
+		pair, err := app.FindFirstRecordByData("transfers", "outflow_transaction", out.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pair.GetString("inflow_transaction") != in.Id || pair.GetString("status") != "pending" {
+			t.Fatalf("unexpected conversion suggestion: %v", pair)
+		}
+		if out.GetFloat("original_amount") != -25 || out.GetString("original_currency") != "USD" {
+			t.Fatal("original amount was not normalized against the posting")
+		}
+		pair.Set("status", "accepted")
+		if err := app.Save(pair); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range []struct {
+			account *core.Record
+			balance float64
+		}{{byn, -79.65}, {usd, 25}} {
+			account, err := app.FindRecordById("accounts", entry.account.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if account.GetFloat("balance") != entry.balance {
+				t.Fatalf("balance in %s = %v; want %v", account.GetString("currency"), account.GetFloat("balance"), entry.balance)
+			}
+		}
+	})
+
 }

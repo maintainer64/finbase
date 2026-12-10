@@ -26,6 +26,8 @@ interface DetailTransactionRow {
     tagNames: string[];
     amount: number;
     currency: string;
+    originalAmount?: number;
+    originalCurrency?: string;
 }
 
 export const DynamicsDetailDialog: Component<{
@@ -58,6 +60,8 @@ export const DynamicsDetailDialog: Component<{
                 tagNames: transaction.tags.map(tagId => tagMap().get(tagId)?.name ?? tagId),
                 amount: transaction.amount,
                 currency: transaction.currency,
+                originalAmount: transaction.original_amount,
+                originalCurrency: transaction.original_currency,
             };
         }));
     const columns = createMemo<SolidColumnDef<DetailTransactionRow>[]>(() => [
@@ -132,7 +136,7 @@ export const DynamicsDetailDialog: Component<{
         },
         {
             accessor: "amount",
-            label: "Сумма",
+            label: "Сумма по счёту",
             width: "auto",
             minWidth: 130,
             maxWidth: 180,
@@ -147,6 +151,19 @@ export const DynamicsDetailDialog: Component<{
                     {fmtMoney(row.amount, row.currency)}
                 </span>
             ),
+        },
+        {
+            accessor: "originalAmount",
+            label: "Исходная сумма",
+            width: "auto",
+            minWidth: 135,
+            maxWidth: 180,
+            type: "number",
+            align: "right",
+            sortable: true,
+            valueFormatter: ({row}) => row.originalCurrency && row.originalAmount != null
+                ? fmtMoney(row.originalAmount, row.originalCurrency) : "—",
+            useFormattedValueForClipboard: true,
         },
     ]);
     const summaries = createMemo<CurrencySummary[]>(() => {

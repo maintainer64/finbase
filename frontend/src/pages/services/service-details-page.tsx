@@ -1,5 +1,5 @@
 import {ProviderAny, ProviderParams} from "@/shared/providers/base";
-import {Component, createSignal, For, Show} from "solid-js";
+import {Component, For, Show} from "solid-js";
 import {FaSolidFileWord, FaSolidRotate} from "solid-icons/fa";
 import {downloadFile} from "@/shared/utils";
 import {AsyncButton} from "@/components/ui/button";
@@ -7,6 +7,8 @@ import {useSetting, useSettingsSnapshot} from "@/shared/settings";
 import {useServices} from "@/shared/hooks/useServices";
 import {launchSyncWindow} from "@/shared/sync-launch";
 import {SyncSettingsPanel} from "@/pages/services/sync-settings-panel";
+import {routeParams, updateRouteParams} from "@/shared/routing";
+import {queryList} from "@/shared/query-params";
 
 interface ServiceDetailsPageProps {
     provider: ProviderAny;
@@ -16,7 +18,10 @@ export const ServiceDetailsPage: Component<ServiceDetailsPageProps> = (props) =>
     const p = () => props.provider;
     const services = useServices();
     const [fetchJsonProviderData] = useSetting('fetch-json-provider-data');
-    const [selectedAccounts, setSelectedAccounts] = createSignal<string[]>([]);
+    const selectedAccounts = () => routeParams().get("syncProvider") === p().getName()
+        ? queryList(routeParams(), "syncAccounts") : [];
+    const setSelectedAccounts = (syncAccounts: string[]) =>
+        updateRouteParams({syncProvider: syncAccounts.length ? p().getName() : null, syncAccounts});
     const settingsSnapshot = useSettingsSnapshot();
 
     const buildConfig = (): Record<string, string> => {

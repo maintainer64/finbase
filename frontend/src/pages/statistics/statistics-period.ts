@@ -30,9 +30,10 @@ export const statisticsRangeFromParams = (params: URLSearchParams): {period: str
     const explicitPeriod = params.get("period") ?? "";
     const period = explicitPeriod || (!params.has("from") && !params.has("to") ? "year" : "");
     const presetRange = STATISTICS_PERIODS.find(item => item.key === period)?.range();
-    return {
-        period,
-        from: params.has("from") ? params.get("from") ?? "" : presetRange?.from ?? "",
-        to: params.has("to") ? params.get("to") ?? "" : presetRange?.to ?? "",
+    const day = (field: "from" | "to"): string => {
+        if (!params.has(field)) return presetRange?.[field] ?? "";
+        const value = params.get(field) ?? "";
+        return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) ? value : "";
     };
+    return {period, from: day("from"), to: day("to")};
 };

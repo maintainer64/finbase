@@ -1,10 +1,10 @@
 import {parse} from "csv-parse/browser/esm/sync";
 import type {TransactionRecord} from "@/shared/finbase/models";
 
-export const TRANSACTION_CSV_EXAMPLE = `date;amount;currency;account;category;tags;note;external_id
-2026-08-21T09:30:00+05:00;-450.50;RUB;Карта (Имя) (Банк);Кафе;Повседневное, Работа;Кофе и завтрак;csv-example-001
-2026-08-22;25000;RUB;Карта (Имя) (Банк);Оплата труда;;Зарплата;csv-example-002
-2026-08-22;-120;RUB;Карта (Имя) (Банк);;Транспорт;Операция без категории;
+export const TRANSACTION_CSV_EXAMPLE = `date;amount;currency;account;category;tags;note;external_id;original_amount;original_currency
+2026-08-21T09:30:00+05:00;-450.50;RUB;Карта (Имя) (Банк);Кафе;Повседневное, Работа;Кофе и завтрак;csv-example-001;-5.20;EUR
+2026-08-22;25000;RUB;Карта (Имя) (Банк);Оплата труда;;Зарплата;csv-example-002;;
+2026-08-22;-120;RUB;Карта (Имя) (Банк);;Транспорт;Операция без категории;;;
 `;
 
 type CsvSourceRow = Record<string, string>;
@@ -61,6 +61,12 @@ const HEADER_ALIASES: Record<string, string> = {
     description: "note",
     "описание": "note",
     "наименование": "note",
+    original_amount: "original_amount",
+    "исходная сумма": "original_amount",
+    "сумма в валюте операции": "original_amount",
+    original_currency: "original_currency",
+    "исходная валюта": "original_currency",
+    "валюта операции": "original_currency",
     external_id: "external_id",
     "внешний id": "external_id",
     "внешний_id": "external_id",
@@ -159,6 +165,17 @@ export const parseTransactionCsv = (content: string, lookups: TransactionCsvLook
         const currency = (source.currency || "RUB").trim().toUpperCase();
         if (!/^[A-Z]{3}$/.test(currency)) issues.push("валюта должна быть трёхбуквенным кодом, например RUB");
 
+        const originalText = (source.original_amount ?? "").trim();
+        const originalCurrency = (source.original_currency ?? "").trim().toUpperCase();
+        const originalAmount = originalText ? parseAmount(originalText) : null;
+        if (originalText || originalCurrency) {
+            if (originalAmount === null || !/^[A-Z]{3}$/.test(originalCurrency)) {
+                issues.push("укажите вместе корректную исходную сумму и трёхбуквенный код валюты");
+            } else if (originalAmount === 0 && amount !== 0) {
+                issues.push("исходная сумма ненулевой проводки должна быть больше нуля по модулю");
+            }
+        }
+
         if (issues.length) {
             previewIssues.push({line, message: issues.join("; ")});
             return;
@@ -173,6 +190,10 @@ export const parseTransactionCsv = (content: string, lookups: TransactionCsvLook
                 date: date!,
                 amount: amount!,
                 currency,
+                ...(originalAmount !== null ? {
+                    original_amount: (amount! < 0 ? -1 : 1) * Math.abs(originalAmount),
+                    original_currency: originalCurrency,
+                } : {}),
                 note: (source.note ?? "").trim(),
                 external_id: (source.external_id ?? "").trim() || `csv_${hashString(`${JSON.stringify(source)}:${line}`)}`,
             },

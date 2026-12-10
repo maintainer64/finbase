@@ -42,7 +42,7 @@ const searchFilter = (coll: CollectionSpec, search: string, relationOptions: Fil
     const terms = search.match(/[+−-]?\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?(?=\s|₽|$)|[^\s₽]+/g) ?? [];
     const textFields = coll.fields.filter(field => ["text", "textarea", "select"].includes(field.kind));
     const relationFields = coll.fields.filter(field => field.listable && field.relation);
-    const moneyField = coll.fields.find(field => field.name === "amount" || field.name === "balance");
+    const moneyFields = coll.fields.filter(field => ["amount", "balance", "original_amount"].includes(field.name));
 
     return [...new Set(terms)].map(term => {
         const variants = caseVariants(term);
@@ -53,7 +53,9 @@ const searchFilter = (coll: CollectionSpec, search: string, relationOptions: Fil
             ...relationFields.flatMap(field => (relationOptions?.get(field.relation!) ?? [])
                 .filter(option => matches(option.label))
                 .map(option => `${field.name} ${field.kind === "relation-many" ? "?=" : "="} ${filterValue(option.id)}`)),
-            ...(moneyField ? amountConditions(moneyField.name, term) : []),
+            ...moneyFields.flatMap(field => amountConditions(field.name, term).map(condition =>
+                field.name === "original_amount" ? `(original_currency != "" && ${condition})` : condition,
+            )),
         ];
         return `(${alternatives.join(" || ")})`;
     });

@@ -16,7 +16,12 @@ export interface RelationOption {
     currency?: string;
     date?: string;
     externalId?: string;
+    originalAmount?: number;
+    originalCurrency?: string;
     providerCode?: string;
+    accountType?: string;
+    owner?: string;
+    disabledAt?: string;
 }
 
 const transactionDate = new Intl.DateTimeFormat("ru-RU", {
@@ -28,17 +33,20 @@ const transactionDate = new Intl.DateTimeFormat("ru-RU", {
 });
 
 const selectOption = (
-    transaction: Pick<TransactionRecord, "id" | "account" | "amount" | "currency" | "date" | "note" | "external_id">,
+    transaction: Pick<TransactionRecord, "id" | "account" | "amount" | "currency" | "date" | "note" | "external_id" | "original_amount" | "original_currency">,
     accounts: RelationOption[],
 ): SelectOption => {
     const account = accounts.find(item => item.id === transaction.account);
     const date = new Date(transaction.date);
     const dateLabel = Number.isNaN(date.getTime()) ? transaction.date : transactionDate.format(date);
     const amount = formatMoneyAmount(transaction.amount);
+    const original = transaction.original_currency && transaction.original_currency !== transaction.currency
+        && transaction.original_amount != null
+        ? `${formatMoneyAmount(transaction.original_amount)} ${transaction.original_currency}` : "";
     return {
         value: transaction.id,
         label: transaction.note || "Без описания",
-        description: [dateLabel, account?.label || "Счёт не найден", `${amount} ${transaction.currency}`, transaction.external_id]
+        description: [dateLabel, account?.label || "Счёт не найден", `${amount} ${transaction.currency}`, original, transaction.external_id]
             .filter(Boolean)
             .join(" · "),
     };
@@ -65,6 +73,8 @@ export const TransactionRelationInput: Component<TransactionRelationInputProps> 
             date: item.date ?? "",
             note: item.label,
             external_id: item.externalId ?? "",
+            original_amount: item.originalAmount,
+            original_currency: item.originalCurrency,
         }, props.accounts));
     const [options, setOptions] = createSignal<SelectOption[]>(initialOptions());
     const [loading, setLoading] = createSignal(false);

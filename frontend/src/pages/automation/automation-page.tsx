@@ -32,6 +32,9 @@ import {
     UserRecord,
 } from "@/shared/finbase/models";
 import {FinbaseService} from "@/shared/providers/services/finbase/finbase-service";
+import {AccountCurrencyFilter, AccountFilterControls} from "@/components/ui/account-filters";
+import {ACCOUNT_FILTER_KEYS, accountRecordFilter, matchesAccountFilters, readAccountFilters} from "@/shared/finbase/account-filters";
+import {routeParams, updateRouteParams} from "@/shared/routing";
 import {openFinbaseTab, useFullAppWindow} from "@/shared/open-finbase";
 import {useSetting} from "@/shared/settings";
 import {DatePicker} from "@/components/ui/date-picker";
@@ -234,6 +237,7 @@ const RuleDialog: Component<{
 const GroupOperationsDialog: Component<{
     group: OperationGroupRecord;
     service: FinbaseService;
+    accountScope: string;
     categories: CategoryRecord[];
     initialCategory: string;
     accountLabel: (accountId: string) => string;
@@ -260,6 +264,7 @@ const GroupOperationsDialog: Component<{
                 props.group,
                 page,
                 GROUP_OPERATIONS_PAGE_SIZE,
+                props.accountScope,
             );
             if (reset && result.totalItems === 0) {
                 toast("Группа уже размечена и больше не содержит операций");
@@ -393,6 +398,8 @@ const GroupOperationsDialog: Component<{
 
 const InteractiveGroupsDialog: Component<{
     service: FinbaseService;
+    accountScope: string;
+    accountIds?: readonly string[];
     categories: CategoryRecord[];
     accountLabel: (accountId: string) => string;
     onClose: () => void;
@@ -418,6 +425,7 @@ const InteractiveGroupsDialog: Component<{
                 currentGroup,
                 page,
                 GROUP_OPERATIONS_PAGE_SIZE,
+                props.accountScope,
             );
             if (activeRequest !== requestId || group()?.group_key !== currentGroup.group_key) return;
             setItems(current => reset ? result.items : [...current, ...result.items]);
@@ -442,7 +450,7 @@ const InteractiveGroupsDialog: Component<{
         setCategory("");
         setPageState(emptyPage());
         try {
-            const result = await props.service.getOperationGroupsPage(nextOffset + 1, 1);
+            const result = await props.service.getOperationGroupsPage(nextOffset + 1, 1, props.accountIds);
             if (activeRequest !== requestId) return;
             setOffset(nextOffset);
             setTotalGroups(result.totalItems);
@@ -661,7 +669,16 @@ export const AutomationPage: Component = () => {
     const [dialog, setDialog] = createSignal<RuleDraft | null>(null);
     const [groupDialog, setGroupDialog] = createSignal<OperationGroupRecord | null>(null);
     const [interactiveGroups, setInteractiveGroups] = createSignal(false);
-    const [activeTab, setActiveTab] = createSignal<AutomationTab>("transfers");
+    const activeTab = createMemo<AutomationTab>(() => {
+        const tab = routeParams().get("tab");
+        return tab === "rules" || tab === "groups" ? tab : "transfers";
+    });
+    const accountFilters = createMemo(() => readAccountFilters(routeParams()));
+    const transactionsScope = createMemo(() => accountRecordFilter(accountFilters(), "transactions"));
+    const transfersScope = createMemo(() => accountRecordFilter(accountFilters(), "transfers"));
+    const groupAccounts = (items: AccountRecord[], filters = accountFilters()) => accountRecordFilter(filters, "transactions")
+        ? items.filter(account => matchesAccountFilters(account, filters)).map(account => account.id)
+        : undefined;
 
     const accountById = createMemo(() => new Map(accounts().map((item) => [item.id, item])));
     const userById = createMemo(() => new Map(users().map((item) => [item.id, item])));
@@ -675,13 +692,14 @@ export const AutomationPage: Component = () => {
     const transactionById = createMemo(() => new Map(transactions().map((item) => [item.id, item])));
     let loadRequestId = 0;
 
-    const addTransactionDetails = async (api: FinbaseService, transferList: TransferRecord[]) => {
+    const addTransactionDetails = async (api: FinbaseService, transferList: TransferRecord[], requestId = loadRequestId) => {
         const known = new Set(transactions().map(item => item.id));
         const ids = [...new Set(transferList
             .flatMap(item => [item.inflow_transaction, item.outflow_transaction])
             .filter(id => id && !known.has(id)))];
         if (!ids.length) return;
         const details = await api.getTransactionsByIds(ids);
+        if (requestId !== loadRequestId) return;
         setTransactions(current => {
             const byId = new Map(current.map(item => [item.id, item]));
             for (const item of details) byId.set(item.id, item);
@@ -712,20 +730,17 @@ export const AutomationPage: Component = () => {
             setRulesInitialized(false);
         }
         try {
-            const metadataPromise = Promise.all([
-                api.getAccountsList(),
-                api.getUsers(),
-                api.getCategories(),
-            ]);
+            const filters = untrack(accountFilters);
+            const scope = accountRecordFilter(filters, "transfers");
+            const metadataPromise = Promise.all([api.getAccountsList(), api.getUsers(), api.getCategories()]);
             const tabPromise = tab === "groups"
-                ? api.getOperationGroupsPage(1, PAGE_SIZE)
+                ? metadataPromise.then(([list]) => requestId === loadRequestId
+                    ? api.getOperationGroupsPage(1, PAGE_SIZE, groupAccounts(list, filters))
+                    : null)
                 : tab === "transfers"
-                    ? api.getTransfersPage(1, PAGE_SIZE, "pending")
+                    ? api.getTransfersPage(1, PAGE_SIZE, "pending", scope)
                     : api.getTransactionRules();
-            const [[accountList, userList, categoryList], tabResult] = await Promise.all([
-                metadataPromise,
-                tabPromise,
-            ]);
+            const [[accountList, userList, categoryList], tabResult] = await Promise.all([metadataPromise, tabPromise]);
             if (requestId !== loadRequestId) return;
             setAccounts(accountList);
             setUsers(userList);
@@ -738,7 +753,7 @@ export const AutomationPage: Component = () => {
                 const result = tabResult as Awaited<ReturnType<FinbaseService["getTransfersPage"]>>;
                 setPendingTransfers(result.items);
                 setPendingPage(loadedPage(result));
-                await addTransactionDetails(api, result.items);
+                await addTransactionDetails(api, result.items, requestId);
             } else {
                 const result = tabResult as TransactionRuleRecord[];
                 setRules(result.sort((a, b) => a.name.localeCompare(b.name, "ru")));
@@ -755,12 +770,15 @@ export const AutomationPage: Component = () => {
         const api = service();
         const state = groupsPage();
         if (!api || state.loading || state.page >= state.totalPages) return;
+        const requestId = loadRequestId;
         setGroupsPage(current => ({...current, loading: true}));
         try {
-            const result = await api.getOperationGroupsPage(state.page + 1, PAGE_SIZE);
+            const result = await api.getOperationGroupsPage(state.page + 1, PAGE_SIZE, groupAccounts(accounts()));
+            if (requestId !== loadRequestId) return;
             setGroups(current => [...current, ...result.items]);
             setGroupsPage(loadedPage(result));
         } catch (reason) {
+            if (requestId !== loadRequestId) return;
             setGroupsPage(current => ({...current, loading: false}));
             setError(reason instanceof Error ? reason.message : String(reason));
         }
@@ -771,14 +789,17 @@ export const AutomationPage: Component = () => {
         const state = kind === "pending" ? pendingPage() : historyPage();
         if (!api || state.loading || state.page >= state.totalPages) return;
         const setPage = kind === "pending" ? setPendingPage : setHistoryPage;
+        const requestId = loadRequestId;
         setPage(current => ({...current, loading: true}));
         try {
-            const result = await api.getTransfersPage(state.page + 1, PAGE_SIZE, kind);
+            const result = await api.getTransfersPage(state.page + 1, PAGE_SIZE, kind, transfersScope());
+            if (requestId !== loadRequestId) return;
             if (kind === "pending") setPendingTransfers(current => [...current, ...result.items]);
             else setTransferHistory(current => [...current, ...result.items]);
             setPage(loadedPage(result));
-            await addTransactionDetails(api, result.items);
+            await addTransactionDetails(api, result.items, requestId);
         } catch (reason) {
+            if (requestId !== loadRequestId) return;
             setPage(current => ({...current, loading: false}));
             setError(reason instanceof Error ? reason.message : String(reason));
         }
@@ -789,6 +810,7 @@ export const AutomationPage: Component = () => {
         finbaseToken();
         standalone();
         const tab = activeTab();
+        if (tab !== "rules") transactionsScope();
         void load(tab);
     });
 
@@ -897,6 +919,9 @@ export const AutomationPage: Component = () => {
                 <div class={`text-lg font-semibold ${direction === "out" ? "text-rose-600" : "text-emerald-600"}`}>
                     {transaction ? formatMoney(transaction.amount, transaction.currency) : "—"}
                 </div>
+                <Show when={transaction?.original_currency && transaction.original_currency !== transaction.currency}>
+                    <div class="text-xs text-slate-500">{formatMoney(transaction!.original_amount ?? 0, transaction!.original_currency)}</div>
+                </Show>
                 <div class="mt-1 truncate text-sm text-slate-700" title={transaction?.note}>{transaction?.note || "Без описания"}</div>
                 <div class="mt-1 text-xs text-slate-400">{formatDate(transaction?.date)}</div>
             </div>
@@ -969,7 +994,7 @@ export const AutomationPage: Component = () => {
                                     ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80"
                                     : "text-slate-500 hover:bg-white/60 hover:text-slate-800"
                             }`}
-                            onClick={() => setActiveTab(tab.id)}
+                            onClick={() => updateRouteParams({tab: tab.id === "transfers" ? null : tab.id})}
                         >
                             <tab.icon size={16}/>
                             <span>{tab.label}</span>
@@ -979,6 +1004,22 @@ export const AutomationPage: Component = () => {
                         </button>
                     )}</For>
                 </nav>
+
+                <Show when={activeTab() !== "rules"}>
+                    <div class="filter-panel">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <AccountCurrencyFilter all accounts={accounts()} value={accountFilters().currency}
+                                onChange={currency => updateRouteParams({currency: currency || null, accounts: []})}/>
+                            <AccountFilterControls accounts={accounts()} users={users()} filters={accountFilters()}
+                                onChange={patch => updateRouteParams({...patch})}/>
+                            <Show when={transactionsScope()}>
+                                <button type="button" class="secondary-button" onClick={() => updateRouteParams(
+                                    Object.fromEntries(ACCOUNT_FILTER_KEYS.map(key => [key, null])),
+                                )}>Сбросить фильтры</button>
+                            </Show>
+                        </div>
+                    </div>
+                </Show>
 
                 <Show when={!loading()} fallback={<AutomationSkeleton/>}>
                     <Show when={activeTab() === "groups"}>
@@ -1030,7 +1071,7 @@ export const AutomationPage: Component = () => {
                     <section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
                         <div class="border-b border-slate-100 px-5 py-4">
                             <h2 class="font-semibold text-slate-900">Переводы на проверке</h2>
-                            <p class="mt-1 text-xs text-slate-500">Равные входящая и исходящая операции между разными счетами, найденные в 30-минутном окне.</p>
+                            <p class="mt-1 text-xs text-slate-500">Пары проводок между счетами с совпадающей суммой, включая конвертации с известной исходной суммой.</p>
                         </div>
                         <Show when={pendingTransfers().length} fallback={<div class="p-8 text-center text-sm text-slate-400">Новых совпадений нет.</div>}>
                             <div class="divide-y divide-slate-100">
@@ -1111,9 +1152,9 @@ export const AutomationPage: Component = () => {
                                     const inflow = () => transactionById().get(transfer.inflow_transaction);
                                     return (
                                         <div class="grid items-center gap-3 px-5 py-3 text-sm md:grid-cols-[1fr_auto_1fr_auto]">
-                                            <div class="truncate text-slate-600">{accountName(accountById().get(outflow()?.account || ""))} · {outflow()?.note || "Без описания"}</div>
+                                            <div class="truncate text-slate-600">{accountName(accountById().get(outflow()?.account || ""))} · {outflow() ? formatMoney(outflow()!.amount, outflow()!.currency) : "—"}</div>
                                             <ArrowRight size={16} class="text-slate-300"/>
-                                            <div class="truncate text-slate-600">{accountName(accountById().get(inflow()?.account || ""))} · {formatMoney(Math.abs(inflow()?.amount || 0))}</div>
+                                            <div class="truncate text-slate-600">{accountName(accountById().get(inflow()?.account || ""))} · {inflow() ? formatMoney(inflow()!.amount, inflow()!.currency) : "—"}</div>
                                             <span class={`w-fit rounded-full px-2.5 py-1 text-xs ${transfer.status === "accepted" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{transfer.status === "accepted" ? "Перевод" : "Отклонено"}</span>
                                         </div>
                                     );
@@ -1139,6 +1180,7 @@ export const AutomationPage: Component = () => {
                     <GroupOperationsDialog
                         group={current()}
                         service={api()}
+                        accountScope={transactionsScope()}
                         categories={categories()}
                         initialCategory={groupCategories()[current().id] || ""}
                         accountLabel={(accountId) => accountName(accountById().get(accountId))}
@@ -1158,6 +1200,8 @@ export const AutomationPage: Component = () => {
                 <Show when={service()}>{(api) => (
                     <InteractiveGroupsDialog
                         service={api()}
+                        accountScope={transactionsScope()}
+                        accountIds={groupAccounts(accounts())}
                         categories={categories()}
                         accountLabel={(accountId) => accountName(accountById().get(accountId))}
                         onClose={() => {

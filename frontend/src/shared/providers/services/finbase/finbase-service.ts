@@ -3,6 +3,8 @@ import {logSync} from "@/shared/sync-log";
 import {requireFinbaseToken} from "@/shared/finbase/token";
 import {
     AccountRecord,
+    BalanceCheckpoint,
+    CheckpointComparison,
     CategoryRecord,
     CategorySumRecord,
     CollectionName,
@@ -121,6 +123,18 @@ export class FinbaseService implements ProviderSync {
         return (await response.json()) as T;
     }
 
+    async listBalanceCheckpoints(account: string): Promise<BalanceCheckpoint[]> {
+        return this.request("GET", `finbase/balance-checkpoints?account=${encodeURIComponent(account)}`);
+    }
+
+    async createBalanceCheckpoint(account: string, day: string, bankBalance: number | null): Promise<BalanceCheckpoint> {
+        return this.request("POST", "finbase/balance-checkpoints", {account, day, bankBalance});
+    }
+
+    async compareBalanceCheckpoint(id: number): Promise<CheckpointComparison> {
+        return this.request("GET", `finbase/balance-checkpoints/${id}`);
+    }
+
     private async list<K extends CollectionName>(collection: K, filter: string): Promise<CollectionRecords[K][]> {
         const result = await this.request<PocketBaseListResponse<CollectionRecords[K]>>("GET", `collections/${collection}/records?perPage=200&filter=${encodeURIComponent(filter)}`);
         return result.items;
@@ -204,6 +218,8 @@ export class FinbaseService implements ProviderSync {
                 date: normalizeDate(transaction.date),
                 amount: transaction.amount,
                 currency: transaction.currency,
+                original_amount: transaction.original_amount,
+                original_currency: transaction.original_currency,
                 note: transaction.note,
                 external_id: externalId,
             });
@@ -429,7 +445,12 @@ export class FinbaseService implements ProviderSync {
         return this.listAll("transaction_rules");
     }
 
-    async getOperationGroupsPage(page: number, perPage: number): Promise<PocketBaseListResponse<OperationGroupRecord>> {
+    async getOperationGroupsPage(page: number, perPage: number, accounts?: readonly string[]): Promise<PocketBaseListResponse<OperationGroupRecord>> {
+        if (accounts) {
+            if (accounts.length === 0) return {page, perPage, totalItems: 0, totalPages: 0, items: []};
+            const query = new URLSearchParams({page: String(page), perPage: String(perPage), accounts: accounts.join(",")});
+            return this.request("GET", `finbase/operation-groups?${query}`);
+        }
         return this.listPage("operation_groups", page, perPage, {sort: "-transactions_count"});
     }
 
@@ -438,13 +459,16 @@ export class FinbaseService implements ProviderSync {
         group: OperationGroupRecord,
         page: number,
         perPage: number,
+        accountFilter = "",
     ): Promise<PocketBaseListResponse<TransactionRecord>> {
         const natureFilter = group.transaction_type === "income" ? "amount >= 0" : "amount < 0";
         const filter = [
             `category = ""`,
+            `account.excluded_report_at = ""`,
             `note:lower = ${filterValue(sqliteLower(group.name))}`,
             natureFilter,
-        ].join(" && ");
+            accountFilter,
+        ].filter(Boolean).join(" && ");
         return this.listPage("transactions", page, perPage, {filter, sort: "-date"});
     }
 
@@ -465,9 +489,10 @@ export class FinbaseService implements ProviderSync {
         page: number,
         perPage: number,
         status: "pending" | "history",
+        accountFilter = "",
     ): Promise<PocketBaseListResponse<TransferRecord>> {
         return this.listPage("transfers", page, perPage, {
-            filter: status === "pending" ? `status = "pending"` : `status != "pending"`,
+            filter: [status === "pending" ? `status = "pending"` : `status != "pending"`, accountFilter].filter(Boolean).join(" && "),
             sort: status === "pending" ? "-created" : "-updated",
         });
     }

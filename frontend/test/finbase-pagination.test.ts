@@ -103,7 +103,7 @@ describe("пагинация Finbase", () => {
         expect(url.searchParams.get("perPage")).toBe("50");
         expect(url.searchParams.get("sort")).toBe("-date");
         expect(url.searchParams.get("filter")).toBe(
-            'category = "" && note:lower = "Яндекс Лавка" && amount < 0',
+            'category = "" && account.excluded_report_at = "" && note:lower = "Яндекс Лавка" && amount < 0',
         );
     });
 
