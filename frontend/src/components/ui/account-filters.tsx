@@ -25,6 +25,7 @@ export const AccountCurrencyFilter = (props: {
     accounts: readonly FilterableAccount[];
     value: string;
     all?: boolean;
+    label?: string;
     onChange: (value: string) => void;
 }) => {
     const currencies = createMemo(() => [...new Set([
@@ -35,7 +36,7 @@ export const AccountCurrencyFilter = (props: {
     const id = createUniqueId();
     return (
         <div class="flex items-center gap-2">
-            <label for={id} class="text-xs font-medium text-slate-600">Валюта</label>
+            <label for={id} class="text-xs font-medium text-slate-600">{props.label ?? "Валюта"}</label>
             <SearchableSelect id={id} class={props.all ? "w-36" : "w-24"} value={props.value}
                 options={currencies().map(code => ({value: code, label: code}))}
                 onChange={props.onChange} clearable={Boolean(props.all)} emptyLabel={props.all ? "Все валюты" : undefined}
@@ -58,7 +59,7 @@ export const AccountFilterControls = (props: Props) => {
                 items={accounts().map(account => ({
                     id: account.id,
                     label: [
-                        account.name,
+                        props.filters.currency ? account.name : `${account.name} · ${accountCurrency(account)}`,
                         owners().get(account.owner),
                         account.disabled_at ? `отключён ${formatDateOnly(account.disabled_at)}` : "",
                     ].filter(Boolean).join(" · "),

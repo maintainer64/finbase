@@ -21,6 +21,7 @@ export const MultiSelect = (props: {
     selected: string[];
     onChange: (ids: string[]) => void;
     placeholder: string;
+    selectedLabel?: string;
     badgeClass?: string;
 }) => {
     const [open, setOpen] = createSignal(false);
@@ -58,7 +59,7 @@ export const MultiSelect = (props: {
                     setOpen(!open());
                 }}
             >
-                <Show when={props.selected.length === 0} fallback={<span class="truncate">{props.placeholder.replace(/…$/, "")} ({props.selected.length})</span>}>
+                <Show when={props.selected.length === 0} fallback={<span class="truncate">{props.selectedLabel ?? `${props.placeholder.replace(/…$/, "")} (${props.selected.length})`}</span>}>
                     <span class="truncate text-slate-400">{props.placeholder}</span>
                 </Show>
                 <Show when={props.selected.length > 0}>

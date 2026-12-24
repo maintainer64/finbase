@@ -1,10 +1,9 @@
-import {statisticsQuery} from "@/pages/statistics/statistics-query";
+import {comparisonFilters, comparisonPatch, statisticsQuery} from "@/pages/statistics/statistics-query";
 import {patchQueryParams} from "@/shared/query-params";
 import {accountRecordFilter, matchesAccountFilters, WITHOUT_PROVIDER} from "@/shared/finbase/account-filters";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {statisticsRangeFromParams} from "@/pages/statistics/statistics-period";
-import {compareMonths, comparisonAmounts, excludeComparisonTransfers, monthlyFlowTotals} from "@/pages/statistics/year-comparison";
-import {convertComparisonSplits} from "@/pages/statistics/comparison-rates";
+import {balancePeriods, compareMonths, comparisonAmounts, monthlyFlowTotals} from "@/pages/statistics/year-comparison";
 
 afterEach(() => vi.useRealTimers());
 
@@ -43,7 +42,7 @@ describe("общие фильтры счетов в ссылках", () => {
             owners: ["owner-a"], categories: ["cat-a"], tags: ["tag-a"], bucket: "week",
             period: "custom", from: "", to: "2026-09-17", hideZero: true, filtersOpen: false, drill: "cat-child",
             years: ["2024", "2026"], categoryLevel: "children", moneyFlow: "expense", comparisonMonth: 10,
-            comparisonBucket: "month", comparisonFx: false,
+            comparisonBucket: "month", comparisonView: false, comparisonCurrency: "BYN",
         });
         expect(statisticsQuery(patchQueryParams(params, {accounts: [], drill: null})).accounts).toEqual([]);
     });
@@ -80,6 +79,8 @@ describe("сравнение месяцев разных лет", () => {
     ];
 
     it("сопоставляет одинаковые месяцы и хранит доходы и расходы раздельно", () => {
+        expect(monthlyFlowTotals(rows, ["2026"]).get("2026")?.income[0]).toBe(80);
+        expect(monthlyFlowTotals(rows, ["2026"]).get("2026")?.expense[0]).toBe(-700);
         const [food, unclassified] = compareMonths(rows, categories, ["2025", "2026"], "root");
         expect([food.label, unclassified.label]).toEqual(["Еда", "Без категории"]);
         expect(food.years.get("2025")?.expense.slice(0, 2)).toEqual([-100, 0]);
@@ -102,25 +103,29 @@ describe("сравнение месяцев разных лет", () => {
         expect(byId.get("")?.years.get("2026")?.expense[0]).toBe(-300);
     });
 
-    it("сводит счета с одним курсом и сохраняет отдельные суммы доходов и расходов", () => {
-        const transfer = {id: "transfer", name: "Переводы", color: "", parent_category: ""};
-        const values = [
-            split("2026-01-01", "cafe", -100),
-            {...split("2026-01-01", "shop", -2), account: "usd"},
-            {...split("2026-01-02", "", 5), account: "usd"},
-            {...split("2026-01-02", transfer.id, 1000), account: "usd"},
-        ];
-        const selected = excludeComparisonTransfers(values, [transfer]);
-        const conversion = convertComparisonSplits(selected, new Map([["card", "RUB"], ["usd", "USD"]]), "RUB",
-            {date: "12.12.2026", rubles: new Map([["RUB", 1], ["USD", 100]])});
-        const total = monthlyFlowTotals(conversion, ["2026"]).get("2026");
-        expect(total?.expense[0]).toBe(-300);
-        expect(total?.income[0]).toBe(500);
-        expect(values[1].delta).toBe(-2);
-        expect(selected).toHaveLength(3);
+    it("отделяет выбранную валюту и фильтры сравнения от обычного обзора", () => {
+        const params = new URLSearchParams("currency=USD&accounts=a&view=comparison&comparisonCurrency=BYN");
+        const patch = comparisonPatch({accounts: ["b", "c"], categories: ["cafe"], providers: ["sber"]});
+        const result = patchQueryParams(params, patch);
+        expect(statisticsQuery(result)).toMatchObject({currency: "USD", accounts: ["a"], comparisonCurrency: "BYN", comparisonView: true});
+        expect(comparisonFilters(result)).toMatchObject({currency: "", accounts: ["b", "c"], categories: ["cafe"], providers: ["sber"]});
         expect(statisticsQuery(new URLSearchParams("comparisonFx=1&comparisonBucket=quarter"))).toMatchObject({
-            moneyFlow: "both", comparisonFx: true, comparisonBucket: "quarter", comparisonMonth: null,
+            moneyFlow: "both", comparisonView: true, comparisonBucket: "quarter", comparisonMonth: null,
         });
+    });
+
+    it("берёт последний остаток квартала и суммирует движения и переоценку отдельно", () => {
+        const months = [
+            {day: "2025-01-31", opening: 9000, closing: 9500, revaluation: 500, movement: 0, transfers: 0},
+            {day: "2025-02-28", opening: 9500, closing: 8800, revaluation: -500, movement: -200, transfers: 0},
+            {day: "2025-03-31", opening: 8800, closing: 8900, revaluation: 50, movement: 50, transfers: 30},
+            {day: "2025-04-02", opening: 8900, closing: 8850, revaluation: -50, movement: 0, transfers: 0},
+        ];
+        expect(balancePeriods(months, "quarter")).toEqual([
+            {day: "2025-03-31", opening: 9000, closing: 8900, revaluation: 50, movement: -150, transfers: 30},
+            months[3],
+        ]);
+        expect(balancePeriods(months, "month")).toEqual(months);
         expect(comparisonAmounts([1, 2, 3, 4, 5, 6, 0, 0, 1, 0, 0, 2], "quarter")).toEqual([6, 15, 1, 2]);
     });
 

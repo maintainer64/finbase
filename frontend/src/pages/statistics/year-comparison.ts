@@ -1,4 +1,4 @@
-import type {CategoryRecord, FlowSplitRecord} from "@/shared/finbase/models";
+import type {CategoryRecord, ComparisonMonth, FlowSplitRecord} from "@/shared/finbase/models";
 
 export type ComparisonBucket = "month" | "quarter";
 export type CategoryLevel = "root" | "children";
@@ -12,6 +12,22 @@ export const comparisonPeriods = (bucket: ComparisonBucket) => bucket === "quart
 
 export const periodIndex = (month: number, bucket: ComparisonBucket) =>
     Math.floor((month - 1) / (bucket === "quarter" ? 3 : 1));
+
+export function balancePeriods(months: readonly ComparisonMonth[], bucket: ComparisonBucket) {
+    if (bucket === "month") return months;
+    const periods: ComparisonMonth[] = [];
+    for (let index = 0; index < months.length; index += 3) {
+        const group = months.slice(index, index + 3);
+        periods.push({
+            ...group[group.length - 1],
+            opening: group[0].opening,
+            movement: group.reduce((sum, row) => sum + row.movement, 0),
+            transfers: group.reduce((sum, row) => sum + row.transfers, 0),
+            revaluation: group.reduce((sum, row) => sum + row.revaluation, 0),
+        });
+    }
+    return periods;
+}
 
 export const comparisonAmounts = (amounts: readonly number[], bucket: ComparisonBucket): readonly number[] =>
     bucket === "month" ? amounts : QUARTERS.map((_, index) =>
@@ -57,13 +73,6 @@ export const monthlyFlowTotals = (splits: readonly FlowSplitRecord[], years: rea
         addMonthlyAmount(totals, year, month, split.delta);
     }
     return totals;
-};
-
-export const excludeComparisonTransfers = (
-    splits: readonly FlowSplitRecord[], categories: readonly Category[],
-): readonly FlowSplitRecord[] => {
-    const transferIds = new Set(categories.filter(category => category.name === "Переводы").map(category => category.id));
-    return splits.filter(split => !transferIds.has(split.category));
 };
 
 export const compareMonths = (

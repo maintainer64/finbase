@@ -142,6 +142,20 @@ export interface FlowSplitRecord extends PocketBaseRecord {
     delta: number;
 }
 
+export interface ComparisonMonth {
+    day: string;
+    opening: number;
+    closing: number;
+    movement: number;
+    transfers: number;
+    revaluation: number;
+}
+
+export interface YearComparison {
+    months: ComparisonMonth[];
+    splits: FlowSplitRecord[];
+}
+
 export interface CollectionRecords {
     users: UserRecord;
     accounts: AccountRecord;

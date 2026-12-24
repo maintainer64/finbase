@@ -1,5 +1,5 @@
 import {readAccountFilters} from "@/shared/finbase/account-filters";
-import {queryList} from "@/shared/query-params";
+import {queryList, type QueryPatch} from "@/shared/query-params";
 import type {DynamicsBucket} from "./account-dynamics-table";
 import {statisticsRangeFromParams} from "./statistics-period";
 import {readComparisonYears, type CategoryLevel, type ComparisonBucket, type MoneyFlow} from "./year-comparison";
@@ -29,6 +29,22 @@ export const statisticsQuery = (params: URLSearchParams) => {
         moneyFlow,
         comparisonMonth,
         comparisonBucket,
-        comparisonFx: params.get("comparisonFx") === "1",
+        comparisonView: params.get("view") === "comparison" || (!params.has("view") && params.get("comparisonFx") === "1"),
+        comparisonCurrency: params.get("comparisonCurrency")?.trim().toUpperCase() || accounts.currency || "RUB",
     };
 };
+
+// Keep cross-currency selections out of the single-currency overview and Data links.
+export const comparisonFilters = (params: URLSearchParams) => {
+    const filters = new URLSearchParams();
+    for (const [key, value] of params) {
+        if (key.startsWith("compare.")) filters.set(key.slice("compare.".length), value);
+    }
+    return {
+        ...readAccountFilters(filters), currency: "",
+        categories: queryList(filters, "categories"), tags: queryList(filters, "tags"),
+    };
+};
+
+export const comparisonPatch = (patch: QueryPatch): QueryPatch =>
+    Object.fromEntries(Object.entries(patch).map(([key, value]) => ["compare." + key, value]));

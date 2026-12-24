@@ -19,6 +19,7 @@ func main() {
 	registerReconciliationRoutes(app)
 	registerDemoCommand(app)
 	registerDemoEnv(app)
+	registerComparison(app)
 
 	migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{
 		Automigrate: osutils.IsProbablyGoRun(),

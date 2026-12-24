@@ -1,4 +1,4 @@
-import {batch, Component, createEffect, createMemo, createSignal, For, onMount, Show} from "solid-js";
+import {batch, Component, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show} from "solid-js";
 import {useSetting} from "@/shared/settings";
 import {routeParams, updateRouteParams} from "@/shared/routing";
 import {
@@ -39,7 +39,7 @@ import {DynamicsDetailDialog} from "./dynamics-detail-dialog";
 import {BalanceChart, BalanceSeries} from "./balance-chart";
 import {CategoryDonut} from "./category-donut";
 import {STATISTICS_PERIODS as PERIODS} from "./statistics-period";
-import {statisticsQuery} from "./statistics-query";
+import {comparisonFilters, comparisonPatch, statisticsQuery} from "./statistics-query";
 import {YearComparisonWidget} from "./year-comparison-widget";
 import type {QueryPatch} from "@/shared/query-params";
 import {DatePicker} from "@/components/ui/date-picker";
@@ -127,6 +127,8 @@ export const StatisticsPage: Component = () => {
     const standalone = useFullAppWindow();
 
     const query = createMemo(() => statisticsQuery(routeParams()));
+    const comparing = createMemo(() => query().comparisonView);
+    const compareFilters = createMemo(() => comparisonFilters(routeParams()));
     const bucket = () => query().bucket;
     const updateQuery = (patch: QueryPatch) => {
         const {period, from, to} = query();
@@ -154,6 +156,7 @@ export const StatisticsPage: Component = () => {
     const [loading, setLoading] = createSignal(true);
     const [accountsLoading, setAccountsLoading] = createSignal(true);
     const [error, setError] = createSignal("");
+    const [accountsError, setAccountsError] = createSignal("");
     const [detailSelection, setDetailSelection] = createSignal<DynamicsSelection | null>(null);
     const [detailBucket, setDetailBucket] = createSignal<DynamicsBucket>("month");
     const [detailTransactions, setDetailTransactions] = createSignal<TransactionRecord[]>([]);
@@ -184,7 +187,7 @@ export const StatisticsPage: Component = () => {
     });
 
     const comparisonAccounts = createMemo(() => accounts()
-        .filter(account => matchesAccountFilters(account, {...query(), currency: ""})), [], {
+        .filter(account => matchesAccountFilters(account, compareFilters())).map(account => account.id), [], {
         equals: (previous, next) => previous.length === next.length && previous.every((account, index) => account === next[index]),
     });
 
@@ -211,7 +214,7 @@ export const StatisticsPage: Component = () => {
 
     // привязка фильтров категорий (с учётом подкатегорий) и тегов к splits
     const filterSplits = (records: FlowSplitRecord[], ids = effectiveAccounts()) => {
-        const q = query();
+        const q = comparing() ? compareFilters() : query();
         const ancestors = categoryAncestors();
         const accountSet = new Set(ids);
         const selectedCategories = q.categories.filter(id => id !== WITHOUT_CATEGORY);
@@ -245,7 +248,7 @@ export const StatisticsPage: Component = () => {
     onMount(() => {
         const service = finbase();
         if (!service || !standalone()) {
-            if (!service) setError("Настройте Finbase на странице «Настройки»");
+            if (!service) setAccountsError("Настройте Finbase на странице «Настройки»");
             setLoading(false);
             return;
         }
@@ -253,7 +256,7 @@ export const StatisticsPage: Component = () => {
             .then((list) => setAccounts(list
                 .filter(a => !a.excluded_report_at)
                 .sort((a, b) => a.name.localeCompare(b.name, "ru"))))
-            .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+            .catch((e) => setAccountsError(e instanceof Error ? e.message : String(e)))
             .finally(() => setAccountsLoading(false));
         // Reports need the full catalog, including unpaired operations labeled «Переводы».
         service.listAll("categories").then(setCategories).catch(() => setCategories([]));
@@ -263,6 +266,7 @@ export const StatisticsPage: Component = () => {
 
     createEffect(() => {
         const service = finbase();
+        if (comparing()) return;
         const ids = effectiveAccounts();
         if (!service || !standalone()) return;
         if (accountsLoading()) return;
@@ -297,7 +301,7 @@ export const StatisticsPage: Component = () => {
             .finally(() => {
                 if (!cancelled) setLoading(false);
             });
-        return () => { cancelled = true; };
+        onCleanup(() => { cancelled = true; });
     });
 
     // ==================== вычисления для графиков ====================
@@ -587,6 +591,29 @@ export const StatisticsPage: Component = () => {
         })).filter(series => !hideZeroLines() || series.points.some(point => !isZeroMoney(point.value))),
     );
 
+    const FlowFilters: Component<{categories: string[]; tags: string[]; change: (patch: QueryPatch) => void}> = props => (
+        <>
+            <MultiSelect
+                items={[
+                    {id: WITHOUT_CATEGORY, label: "Без категории", color: "#94a3b8"},
+                    ...categories().map(c => ({id: c.id, label: c.name, color: c.color, icon: c.lucide_icon})),
+                ]}
+                selected={props.categories}
+                onChange={(ids) => props.change({categories: ids})}
+                placeholder="Категории…"
+            />
+            <MultiSelect
+                items={[
+                    {id: WITHOUT_TAGS, label: "Без тегов", color: "#94a3b8"},
+                    ...tags().map(t => ({id: t.id, label: t.name, color: t.color, icon: t.icon})),
+                ]}
+                selected={props.tags}
+                onChange={(ids) => props.change({tags: ids})}
+                placeholder="Теги…"
+            />
+        </>
+    );
+
     return (
         <Show when={standalone()} fallback={
             <div class="flex flex-col items-center justify-center gap-3 py-16 px-6 text-center">
@@ -603,6 +630,51 @@ export const StatisticsPage: Component = () => {
             </div>
         }>
         <div class="page-shell">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div class="segmented-control" role="group" aria-label="Режим обзора">
+                    <button type="button" class="segmented-control__item" aria-pressed={!comparing()}
+                        classList={{"segmented-control__item--active": !comparing()}}
+                        onClick={() => updateQuery({view: null, comparisonFx: null})}>Одна валюта</button>
+                    <button type="button" class="segmented-control__item" aria-pressed={comparing()}
+                        classList={{"segmented-control__item--active": comparing()}}
+                        onClick={() => updateQuery({view: "comparison", comparisonFx: null, comparisonCurrency: query().comparisonCurrency})}>Сравнение с курсом</button>
+                </div>
+                <span class="text-xs text-slate-500 dark:text-slate-400">
+                    {comparing() ? "Счета в разных валютах по историческим курсам ЦБ" : "Только счета в выбранной валюте"}
+                </span>
+            </div>
+            <Show when={accountsError()}><div class="status-message status-message--error" role="alert">{accountsError()}</div></Show>
+            <Show when={comparing() && !accountsError()}>
+                <Show when={accountsLoading()}><div class="status-message">Загружаем счета…</div></Show>
+                <Show when={!accountsLoading() && !accounts().length}><div class="status-message">Нет счетов для сравнения.</div></Show>
+                <Show when={!accountsLoading() && accounts().length > 0}>
+                    <YearComparisonWidget
+                        service={finbase()}
+                        accountIds={comparisonAccounts()}
+                        currencyControl={<AccountCurrencyFilter label="Валюта сравнения" accounts={accounts()}
+                            value={query().comparisonCurrency} onChange={comparisonCurrency => updateQuery({comparisonCurrency})}/>}
+                        accountControls={<AccountFilterControls accounts={accounts()} users={users()} filters={compareFilters()}
+                            onChange={patch => updateQuery(comparisonPatch(patch))}/>}
+                        flowControls={<FlowFilters categories={compareFilters().categories} tags={compareFilters().tags}
+                            change={patch => updateQuery(comparisonPatch(patch))}/>}
+                        categories={categories()}
+                        years={query().years}
+                        anchorYear={(toDay() || fromDay()).slice(0, 4) || String(new Date().getFullYear())}
+                        month={query().comparisonMonth}
+                        bucket={query().comparisonBucket}
+                        categoryLevel={query().categoryLevel}
+                        flow={query().moneyFlow}
+                        currency={query().comparisonCurrency}
+                        filterSplits={filterSplits}
+                        onYears={years => updateQuery({years})}
+                        onMonth={month => updateQuery({comparisonMonth: month === null ? null : String(month)})}
+                        onBucket={bucket => updateQuery({comparisonBucket: bucket === "quarter" ? bucket : null, comparisonMonth: null})}
+                        onCategoryLevel={level => updateQuery({categoryLevel: level === "root" ? null : level})}
+                        onFlow={flow => updateQuery({moneyFlow: flow === "both" ? null : flow})}
+                    />
+                </Show>
+            </Show>
+            <Show when={!comparing()}>
             <div class="filter-panel">
                 <div class="flex flex-wrap items-center gap-2">
                     <AccountCurrencyFilter
@@ -627,24 +699,8 @@ export const StatisticsPage: Component = () => {
                 </div>
                 <div id="statistics-filters" class={filtersOpen() ? "flex flex-wrap items-center gap-2" : "hidden"}>
                     <AccountFilterControls accounts={accounts()} users={users()} filters={query()} onChange={patch => updateQuery({...patch})}/>
-                    <MultiSelect
-                        items={[
-                            {id: WITHOUT_CATEGORY, label: "Без категории", color: "#94a3b8"},
-                            ...categories().map(c => ({id: c.id, label: c.name, color: c.color, icon: c.lucide_icon})),
-                        ]}
-                        selected={query().categories}
-                        onChange={(ids) => updateQuery({categories: ids, drill: null})}
-                        placeholder="Категории…"
-                    />
-                    <MultiSelect
-                        items={[
-                            {id: WITHOUT_TAGS, label: "Без тегов", color: "#94a3b8"},
-                            ...tags().map(t => ({id: t.id, label: t.name, color: t.color, icon: t.icon})),
-                        ]}
-                        selected={query().tags}
-                        onChange={(ids) => updateQuery({tags: ids})}
-                        placeholder="Теги…"
-                    />
+                    <FlowFilters categories={query().categories} tags={query().tags}
+                        change={patch => updateQuery("categories" in patch ? {...patch, drill: null} : patch)}/>
                 </div>
             </div>
 
@@ -887,30 +943,6 @@ export const StatisticsPage: Component = () => {
                 </Space>
             </Show>
 
-            <Show when={comparisonAccounts().length > 0 && !accountsLoading()}>
-                <YearComparisonWidget
-                    service={finbase()}
-                    accountIds={effectiveAccounts()}
-                    accounts={comparisonAccounts()}
-                    categories={categories()}
-                    years={query().years}
-                    anchorYear={(toDay() || fromDay()).slice(0, 4) || String(new Date().getFullYear())}
-                    month={query().comparisonMonth}
-                    bucket={query().comparisonBucket}
-                    categoryLevel={query().categoryLevel}
-                    flow={query().moneyFlow}
-                    currency={selectedCurrency()}
-                    filterSplits={filterSplits}
-                    convertCurrency={query().comparisonFx}
-                    onYears={years => updateQuery({years})}
-                    onMonth={month => updateQuery({comparisonMonth: month === null ? null : String(month)})}
-                    onBucket={bucket => updateQuery({comparisonBucket: bucket === "quarter" ? bucket : null, comparisonMonth: null})}
-                    onCategoryLevel={level => updateQuery({categoryLevel: level === "root" ? null : level})}
-                    onFlow={flow => updateQuery({moneyFlow: flow === "both" ? null : flow})}
-                    onConversion={enabled => updateQuery({comparisonFx: enabled ? "1" : null})}
-                />
-            </Show>
-
             <Show when={detailSelection()}>
                 <DynamicsDetailDialog
                     title={detailTitle()}
@@ -925,6 +957,7 @@ export const StatisticsPage: Component = () => {
                 />
             </Show>
             </div>
+            </Show>
         </div>
         </Show>
     );

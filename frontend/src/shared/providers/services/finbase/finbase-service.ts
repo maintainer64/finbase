@@ -19,6 +19,7 @@ import {
     TransferRecord,
     UserRecord,
     WritableCollectionName,
+    YearComparison,
 } from "@/shared/finbase/models";
 
 // Тонкий REST-клиент PocketBase без DTO-маппинга. Токен выдаётся штатным
@@ -316,8 +317,20 @@ export class FinbaseService implements ProviderSync {
             fields: "day",
             filter: this.statisticsFilter(accountIds),
         });
-        const result = await this.request<PocketBaseListResponse<FlowSplitRecord>>("GET", `collections/flow_splits/records?${query}`);
+        const result = await this.request<PocketBaseListResponse<DailyFlowRecord>>("GET", `collections/daily_flows/records?${query}`);
         return result.items[0]?.day.slice(0, 4) ?? "";
+    }
+
+    async getYearComparison(accountIds: string[], year: string, currency: string): Promise<YearComparison> {
+        const query = new URLSearchParams({accounts: accountIds.join(","), year, currency});
+        try {
+            return await this.request<YearComparison>("GET", `finbase/comparison?${query}`);
+        } catch (error) {
+            if (error instanceof Error && error.message.startsWith("PocketBase HTTP 404:")) {
+                throw new Error("Для сравнения с курсом обновите сервер Finbase до версии 1.8.0 или новее.", {cause: error});
+            }
+            throw error;
+        }
     }
 
     /** Размеченные потоки: (день, счёт, категория, теги) — для фильтров статистики. */
