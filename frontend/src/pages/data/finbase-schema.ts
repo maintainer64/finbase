@@ -98,7 +98,7 @@ export const COLLECTIONS: CollectionSpec[] = [
             {name: "inflow_transaction", label: "Операция прихода", kind: "relation", required: true, relation: "transactions", listable: true},
             {name: "outflow_transaction", label: "Операция расхода", kind: "relation", required: true, relation: "transactions", listable: true},
             {name: "status", label: "Статус", kind: "select", required: true, options: ["pending", "accepted", "rejected"], listable: true},
-            {name: "notes", label: "Заметки", kind: "textarea"},
+            {name: "notes", label: "Описание", kind: "textarea", listable: true},
         ],
     },
 ];

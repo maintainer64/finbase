@@ -308,6 +308,18 @@ export class FinbaseService implements ProviderSync {
         return this.listAll("category_sums");
     }
 
+    async getFirstFlowYear(accountIds: string[]): Promise<string> {
+        if (!accountIds.length) return "";
+        const query = new URLSearchParams({
+            perPage: "1",
+            sort: "day",
+            fields: "day",
+            filter: this.statisticsFilter(accountIds),
+        });
+        const result = await this.request<PocketBaseListResponse<FlowSplitRecord>>("GET", `collections/flow_splits/records?${query}`);
+        return result.items[0]?.day.slice(0, 4) ?? "";
+    }
+
     /** Размеченные потоки: (день, счёт, категория, теги) — для фильтров статистики. */
     async getFlowSplits(accountIds: string[], from = "", to = ""): Promise<FlowSplitRecord[]> {
         return this.listAll("flow_splits", this.statisticsFilter(accountIds, from, to));

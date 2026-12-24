@@ -85,7 +85,7 @@ export const DatePicker: Component<DatePickerProps> = (props) => {
                 disabled={props.disabled}
                 aria-haspopup="dialog"
                 aria-expanded={open()}
-                class="flex min-h-10 w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm outline-none transition hover:border-slate-300 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
+                class="form-control flex w-full items-center gap-2 text-left"
                 onClick={() => {
                     const selected = parseDay(props.value);
                     if (selected) setMonth(new Date(selected.getFullYear(), selected.getMonth(), 1));

@@ -1,5 +1,5 @@
 import {Component, createMemo, createResource, createSignal, For, Show} from "solid-js";
-import {CheckpointChange, CheckpointComparison} from "@/shared/finbase/models";
+import {BalanceCheckpoint, CheckpointChange, CheckpointComparison} from "@/shared/finbase/models";
 import {formatMoney} from "@/shared/finbase/money";
 import {FinbaseService} from "@/shared/providers/services/finbase/finbase-service";
 import {routeParams, updateRouteParams} from "@/shared/routing";
@@ -56,6 +56,23 @@ const errorMessage = (error: unknown) => {
     return message.includes("HTTP 404") ? "Сверка доступна после обновления сервера Finbase." : message;
 };
 
+type ComparisonResult = {id: number; data: CheckpointComparison | null; error: string};
+type AccountReconciliation = {
+    items: BalanceCheckpoint[];
+    latest: ComparisonResult | undefined;
+    error: string;
+};
+
+const loadComparison = async (service: FinbaseService, id: number): Promise<ComparisonResult> => {
+    try {
+        return {id, data: await service.compareBalanceCheckpoint(id), error: ""};
+    } catch (error) {
+        return {id, data: null, error: errorMessage(error)};
+    }
+};
+
+const moneyDelta = (value: number, currency: string) => `${value >= 0.005 ? "+" : ""}${formatMoney(value, currency)}`;
+
 export const ReconciliationPanel: Component<{
     service: FinbaseService;
     accounts: SelectOption[];
@@ -64,6 +81,7 @@ export const ReconciliationPanel: Component<{
     const [bankBalance, setBankBalance] = createSignal("");
     const [saving, setSaving] = createSignal(false);
     const [saveError, setSaveError] = createSignal("");
+    let accountForm: HTMLFormElement | undefined;
     const selectedAccount = createMemo(() => {
         const id = routeParams().get("reconcileAccount");
         return props.accounts.find(account => account.value === id)?.value ?? props.accounts[0]?.value ?? "";
@@ -72,41 +90,60 @@ export const ReconciliationPanel: Component<{
         const value = routeParams().get("reconcileGroup");
         return value === "day" || value === "week" ? value : "month";
     };
-    const [checkpoints, {refetch: refreshCheckpoints}] = createResource(
-        () => {
-            const account = selectedAccount();
-            return account ? {account, service: props.service} : false;
-        },
-        async ({account, service}) => {
-            try {
-                return {account, items: await service.listBalanceCheckpoints(account), error: ""};
-            } catch (error) {
-                return {account, items: [], error: errorMessage(error)};
-            }
+    const accountIds = createMemo(() => props.accounts.map(account => account.value).join(","));
+    const [overview, {refetch: refreshOverview}] = createResource(
+        () => accountIds() ? {ids: accountIds().split(","), service: props.service} : false,
+        async ({ids, service}) => {
+            const entries = await Promise.all(ids.map(async (account): Promise<[string, AccountReconciliation]> => {
+                try {
+                    const items = await service.listBalanceCheckpoints(account);
+                    const latest = items[0] ? await loadComparison(service, items[0].id) : undefined;
+                    return [account, {items, latest, error: ""}];
+                } catch (error) {
+                    return [account, {items: [], latest: undefined, error: errorMessage(error)}];
+                }
+            }));
+            return {service, entries: new Map(entries)};
         },
     );
-    const accountCheckpoints = () => checkpoints()?.account === selectedAccount() ? checkpoints()?.items ?? [] : [];
+    const accountEntries = createMemo(() => {
+        const result = overview.latest;
+        return result?.service === props.service ? result.entries : undefined;
+    });
+    const currentAccount = () => accountEntries()?.get(selectedAccount());
+    const accountCheckpoints = () => currentAccount()?.items ?? [];
     const chosenCheckpoint = createMemo(() => {
         const id = Number(routeParams().get("checkpoint"));
         const items = accountCheckpoints();
         return items.find(item => item.id === id) ?? items[0];
     });
-    const [comparison, {refetch: refreshComparison}] = createResource(
+    const historicalId = createMemo(() => {
+        const id = chosenCheckpoint()?.id;
+        return id === currentAccount()?.latest?.id ? undefined : id;
+    });
+    const [historical, {refetch: refreshHistorical}] = createResource(
         () => {
-            const id = chosenCheckpoint()?.id;
+            const id = historicalId();
             return id ? {id, service: props.service} : false;
         },
-        async ({id, service}) => {
-            try {
-                return {id, data: await service.compareBalanceCheckpoint(id), error: ""};
-            } catch (error) {
-                return {id, data: null, error: errorMessage(error)};
-            }
-        },
+        ({id, service}) => loadComparison(service, id),
     );
-    const currentComparison = () => comparison()?.id === chosenCheckpoint()?.id ? comparison() : undefined;
+    const currentComparison = () => {
+        const id = historicalId();
+        if (!id) return currentAccount()?.latest;
+        const result = historical();
+        return result?.id === id ? result : undefined;
+    };
+    const comparisonLoading = () => historicalId() ? historical.loading : overview.loading;
     const visibleDay = () => routeParams().get("reconcileDay") ?? today;
-    const currentLoadError = () => checkpoints()?.account === selectedAccount() ? checkpoints()?.error : "";
+    const currentLoadError = () => currentAccount()?.error;
+    const selectAccount = (account: string) => {
+        if (account !== selectedAccount()) {
+            setSaveError("");
+            setBankBalance("");
+        }
+        updateRouteParams({reconcileAccount: account, checkpoint: null});
+    };
     const comparisonOptions = createMemo(() => accountCheckpoints().map(item => ({
         value: String(item.id),
         label: dayLabel(item.day),
@@ -128,9 +165,9 @@ export const ReconciliationPanel: Component<{
             const saved = await props.service.createBalanceCheckpoint(account, visibleDay(), value);
             if (selectedAccount() === account) {
                 setBankBalance("");
-                await refreshCheckpoints();
-                if (selectedAccount() === account) updateRouteParams({reconcileAccount: account, checkpoint: String(saved.id)}, true);
             }
+            await refreshOverview();
+            if (selectedAccount() === account) updateRouteParams({reconcileAccount: account, checkpoint: String(saved.id)}, true);
         } catch (error) {
             setSaveError(errorMessage(error));
         } finally {
@@ -139,18 +176,20 @@ export const ReconciliationPanel: Component<{
     };
     return (
         <Show when={selectedAccount()} fallback={<div class="empty-state text-sm">Счета по выбранным фильтрам отсутствуют.</div>}>
+            <ReconciliationOverview accounts={props.accounts} entries={accountEntries()} selectedAccount={selectedAccount()}
+                loading={overview.loading} saving={saving()} onRefresh={() => void refreshOverview()} onSelect={account => {
+                    selectAccount(account);
+                    accountForm?.scrollIntoView({block: "center"});
+                    accountForm?.focus({preventScroll: true});
+                }}/>
             <Space class="grid gap-3">
                 <h2 class="font-semibold text-slate-700">Новая сверка</h2>
-                <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" onSubmit={saveCheckpoint}>
+                <form ref={element => { accountForm = element; }} tabIndex={-1} class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" onSubmit={saveCheckpoint}>
                     <div class="grid min-w-0 gap-1.5">
                         <label for="reconciliation-account" class="text-xs font-medium text-slate-600">Счёт</label>
                         <SearchableSelect id="reconciliation-account" value={selectedAccount()} options={props.accounts}
                             searchPlaceholder="Название счёта, владелец или валюта" clearable={false} disabled={saving()}
-                            onChange={account => {
-                                setSaveError("");
-                                setBankBalance("");
-                                updateRouteParams({reconcileAccount: account, checkpoint: null});
-                            }}/>
+                            onChange={selectAccount}/>
                     </div>
                     <div class="grid min-w-0 gap-1.5">
                         <label for="reconciliation-date" class="text-xs font-medium text-slate-600">Остаток на конец дня</label>
@@ -159,11 +198,11 @@ export const ReconciliationPanel: Component<{
                     </div>
                     <div class="grid min-w-0 gap-1.5">
                         <label for="reconciliation-bank-balance" class="text-xs font-medium text-slate-600">По выписке</label>
-                        <Input id="reconciliation-bank-balance" class="!min-h-10 !rounded-xl !border-slate-200 !px-3 !py-2 !text-sm"
+                        <Input id="reconciliation-bank-balance"
                             placeholder="Необязательно" inputMode="decimal" value={bankBalance()} disabled={saving()} onChange={setBankBalance}/>
                     </div>
-                    <button class="primary-button min-h-10 disabled:opacity-50" type="submit"
-                        disabled={!visibleDay() || visibleDay() > today || saving() || checkpoints.loading || Boolean(currentLoadError())}>
+                    <button class="primary-button disabled:opacity-50" type="submit"
+                        disabled={!visibleDay() || visibleDay() > today || saving() || overview.loading || Boolean(currentLoadError())}>
                         {saving() ? "Сохранение…" : "Зафиксировать остаток"}
                     </button>
                 </form>
@@ -172,9 +211,9 @@ export const ReconciliationPanel: Component<{
                     <p role="alert" class="status-message status-message--error">{saveError() || currentLoadError()}</p>
                 </Show>
             </Space>
-            <Show when={checkpoints.loading && !chosenCheckpoint()}><p role="status" class="text-sm text-slate-500">Загрузка сверок…</p></Show>
+            <Show when={overview.loading && !chosenCheckpoint()}><p role="status" class="text-sm text-slate-500">Загрузка сверок…</p></Show>
             <Show when={chosenCheckpoint()} fallback={
-                <Show when={!checkpoints.loading && !currentLoadError()}><div class="empty-state text-sm">По этому счёту пока нет сверок.</div></Show>
+                <Show when={!overview.loading && !currentLoadError()}><div class="empty-state text-sm">По этому счёту пока нет сверок.</div></Show>
             }>
                 <Space class="grid gap-4">
                     <div class="flex flex-wrap items-end justify-between gap-3">
@@ -192,11 +231,11 @@ export const ReconciliationPanel: Component<{
                                         onClick={() => updateRouteParams({reconcileGroup: group.value})}>{group.label}</button>
                                 )}</For>
                             </div>
-                            <button class="secondary-button" type="button" disabled={comparison.loading}
-                                onClick={() => void refreshComparison()}><RefreshCw size={15}/> Обновить</button>
+                            <button class="secondary-button" type="button" disabled={comparisonLoading() || saving()}
+                                onClick={() => void (historicalId() ? refreshHistorical() : refreshOverview())}><RefreshCw size={15}/> Обновить</button>
                         </div>
                     </div>
-                    <Show when={comparison.loading}><p role="status" class="text-sm text-slate-500">Сравнение операций…</p></Show>
+                    <Show when={comparisonLoading()}><p role="status" class="text-sm text-slate-500">Сравнение операций…</p></Show>
                     <Show when={currentComparison()?.error}>
                         <p role="alert" class="status-message status-message--error">{currentComparison()?.error}</p>
                     </Show>
@@ -209,10 +248,93 @@ export const ReconciliationPanel: Component<{
     );
 };
 
+const ReconciliationOverview: Component<{
+    accounts: SelectOption[];
+    entries?: Map<string, AccountReconciliation>;
+    selectedAccount: string;
+    loading: boolean;
+    saving: boolean;
+    onRefresh: () => void;
+    onSelect: (account: string) => void;
+}> = (props) => (
+    <Space class="grid gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-semibold text-slate-700" id="reconciliation-summary">Последние сверки по счетам</h2>
+            <button class="secondary-button" type="button" disabled={props.loading || props.saving} onClick={() => props.onRefresh()}>
+                <RefreshCw size={15}/> Обновить все
+            </button>
+        </div>
+        <div class="max-h-[24rem] overflow-auto rounded-xl border border-slate-200 dark:border-slate-700" role="region"
+            aria-labelledby="reconciliation-summary" aria-busy={props.loading} tabIndex={0}>
+            <table class="w-full min-w-[40rem] border-collapse text-sm">
+                <thead class="sticky top-0 bg-slate-50 text-left text-xs text-slate-600 dark:bg-slate-900">
+                    <tr>
+                        <th class="px-3 py-2" scope="col">Счёт</th>
+                        <th class="px-3 py-2" scope="col">Дата сверки</th>
+                        <th class="px-3 py-2 text-right" scope="col">В Finbase на дату</th>
+                        <th class="px-3 py-2 text-right" scope="col">По выписке</th>
+                        <th class="px-3 py-2 text-right" scope="col">Разница</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <For each={props.accounts}>{account => {
+                        const entry = () => props.entries?.get(account.value);
+                        const checkpoint = () => entry()?.items[0];
+                        const live = () => entry()?.latest?.data;
+                        const statement = () => checkpoint()?.bankBalance ?? null;
+                        const difference = () => {
+                            const data = live();
+                            const bank = statement();
+                            return data && data.currency === data.checkpoint.currency && bank !== null
+                                ? moneyDelta(data.currentBalance - bank, data.currency) : "—";
+                        };
+                        return (
+                            <tr class="border-t border-slate-200 dark:border-slate-700"
+                                classList={{"bg-slate-50 dark:bg-slate-800": props.selectedAccount === account.value}}>
+                                <th class="px-3 py-2 text-left font-normal" scope="row">
+                                    <button class="text-left font-medium text-blue-700 hover:underline dark:text-blue-300"
+                                        type="button" aria-current={props.selectedAccount === account.value ? "true" : undefined}
+                                        title="Открыть сверку счёта" disabled={props.saving} onClick={() => props.onSelect(account.value)}>
+                                        {account.label}
+                                    </button>
+                                    <Show when={account.description}>
+                                        <div class="text-xs text-slate-500">{account.description}</div>
+                                    </Show>
+                                </th>
+                                <Show when={checkpoint()} fallback={
+                                    <td class="px-3 py-2 text-slate-500" colSpan={4} title={entry()?.error}>
+                                        {entry()?.error ? "Не удалось загрузить сверки" : entry() ? "Нет сверки" : "Загрузка…"}
+                                    </td>
+                                }>
+                                    {saved => <>
+                                        <td class="whitespace-nowrap px-3 py-2">{dayLabel(saved().day)}</td>
+                                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums"
+                                            title={entry()?.latest?.error}>
+                                            <Show when={live()} fallback="Недоступно">
+                                                {data => formatMoney(data().currentBalance, data().currency)}
+                                            </Show>
+                                        </td>
+                                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                                            {statement() === null ? "—" : formatMoney(statement()!, saved().currency)}
+                                        </td>
+                                        <td class="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">
+                                            {difference()}
+                                        </td>
+                                    </>}
+                                </Show>
+                            </tr>
+                        );
+                    }}</For>
+                </tbody>
+            </table>
+        </div>
+    </Space>
+);
+
 const ComparisonDetails: Component<{data: CheckpointComparison; grouping: Grouping}> = (props) => {
     const checkpoint = () => props.data.checkpoint;
     const money = (value: number) => formatMoney(value, checkpoint().currency);
-    const delta = (value: number) => `${value >= 0.005 ? "+" : ""}${money(value)}`;
+    const delta = (value: number) => moneyDelta(value, checkpoint().currency);
     const periods = createMemo(() => groupChanges(props.data.changes, props.grouping));
     return (
         <div class="grid gap-3 text-sm">

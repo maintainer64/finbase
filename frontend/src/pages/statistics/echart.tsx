@@ -1,6 +1,6 @@
 import {Component, createEffect, onCleanup, onMount} from "solid-js";
 import {init, use, type EChartsCoreOption, type EChartsType, type ECElementEvent} from "echarts/core";
-import {LineChart, PieChart, SankeyChart} from "echarts/charts";
+import {BarChart, LineChart, PieChart, SankeyChart} from "echarts/charts";
 import {
     AriaComponent,
     AxisPointerComponent,
@@ -13,6 +13,7 @@ import {
 import {CanvasRenderer} from "echarts/renderers";
 
 use([
+    BarChart,
     LineChart,
     PieChart,
     SankeyChart,

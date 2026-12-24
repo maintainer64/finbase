@@ -76,7 +76,7 @@ export const SearchableSelect: Component<SearchableSelectProps> = (props) => {
             <button
                 id={props.id}
                 type="button"
-                class="flex min-h-10 w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                class="form-control flex w-full items-center gap-2 text-left"
                 aria-haspopup="listbox"
                 aria-expanded={open()}
                 disabled={props.disabled}
@@ -112,11 +112,11 @@ export const SearchableSelect: Component<SearchableSelectProps> = (props) => {
             <Show when={open()}>
                 <div class="absolute left-0 z-50 mt-1.5 min-w-full w-max max-w-[22rem] overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
                     <label class="relative mb-1 block">
-                        <Search size={15} class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"/>
+                        <Search size={15} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
                         <input
                             ref={setSearchInput}
                             type="search"
-                            class="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-sm outline-none focus:border-blue-400 focus:bg-white"
+                            class="form-control w-full pl-9"
                             value={query()}
                             placeholder={props.searchPlaceholder ?? "Найти…"}
                             onInput={(event) => {

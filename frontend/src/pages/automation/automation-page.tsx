@@ -78,7 +78,6 @@ const rulePayload = (draft: RuleDraft, category: CategoryRecord) => ({
     }],
 });
 
-const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100";
 const formatDate = formatDateOnly;
 
 const PAGE_SIZE = 20;
@@ -187,11 +186,11 @@ const RuleDialog: Component<{
                 <div class="grid gap-4 sm:grid-cols-2">
                     <label class="sm:col-span-2">
                         <span class="mb-1.5 block text-xs font-medium text-slate-500">Название правила</span>
-                        <input class={inputClass} value={draft().name} onInput={(e) => change("name", e.currentTarget.value)} placeholder="Например, РЖД"/>
+                        <input class="form-control w-full" value={draft().name} onInput={(e) => change("name", e.currentTarget.value)} placeholder="Например, РЖД"/>
                     </label>
                     <label class="sm:col-span-2">
                         <span class="mb-1.5 block text-xs font-medium text-slate-500">Название операции содержит</span>
-                        <input class={inputClass} value={draft().match} onInput={(e) => change("match", e.currentTarget.value)} placeholder="Текст из банковской операции"/>
+                        <input class="form-control w-full" value={draft().match} onInput={(e) => change("match", e.currentTarget.value)} placeholder="Текст из банковской операции"/>
                     </label>
                     <label>
                         <span class="mb-1.5 block text-xs font-medium text-slate-500">Тип операции</span>
@@ -1156,6 +1155,9 @@ export const AutomationPage: Component = () => {
                                             <ArrowRight size={16} class="text-slate-300"/>
                                             <div class="truncate text-slate-600">{accountName(accountById().get(inflow()?.account || ""))} · {inflow() ? formatMoney(inflow()!.amount, inflow()!.currency) : "—"}</div>
                                             <span class={`w-fit rounded-full px-2.5 py-1 text-xs ${transfer.status === "accepted" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{transfer.status === "accepted" ? "Перевод" : "Отклонено"}</span>
+                                            <Show when={transfer.notes}>
+                                                <p class="text-xs text-slate-500 md:col-span-4">{transfer.notes}</p>
+                                            </Show>
                                         </div>
                                     );
                                 }}</For>

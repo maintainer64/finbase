@@ -40,6 +40,7 @@ import {BalanceChart, BalanceSeries} from "./balance-chart";
 import {CategoryDonut} from "./category-donut";
 import {STATISTICS_PERIODS as PERIODS} from "./statistics-period";
 import {statisticsQuery} from "./statistics-query";
+import {YearComparisonWidget} from "./year-comparison-widget";
 import type {QueryPatch} from "@/shared/query-params";
 import {DatePicker} from "@/components/ui/date-picker";
 import {formatMoney as fmtMoney, isZeroMoney} from "@/shared/finbase/money";
@@ -182,6 +183,11 @@ export const StatisticsPage: Component = () => {
         equals: (previous, next) => previous.length === next.length && previous.every((id, index) => id === next[index]),
     });
 
+    const comparisonAccounts = createMemo(() => accounts()
+        .filter(account => matchesAccountFilters(account, {...query(), currency: ""})), [], {
+        equals: (previous, next) => previous.length === next.length && previous.every((account, index) => account === next[index]),
+    });
+
     const categoryMap = createMemo(() => new Map(categories().map(c => [c.id, c])));
 
     const fromDay = createMemo(() => query().from);
@@ -204,20 +210,16 @@ export const StatisticsPage: Component = () => {
     });
 
     // привязка фильтров категорий (с учётом подкатегорий) и тегов к splits
-    const filteredSplits = createMemo(() => {
+    const filterSplits = (records: FlowSplitRecord[], ids = effectiveAccounts()) => {
         const q = query();
-        const from = fromDay();
-        const to = toDay();
         const ancestors = categoryAncestors();
-        const accountSet = new Set(effectiveAccounts());
+        const accountSet = new Set(ids);
         const selectedCategories = q.categories.filter(id => id !== WITHOUT_CATEGORY);
         const selectedTags = new Set(q.tags.filter(id => id !== WITHOUT_TAGS));
         const includeWithoutCategory = q.categories.includes(WITHOUT_CATEGORY);
         const includeWithoutTags = q.tags.includes(WITHOUT_TAGS);
-        return splits().filter(s => {
+        return records.filter(s => {
             if (!accountSet.has(s.account)) return false;
-            if (from && s.day < from) return false;
-            if (to && s.day > to) return false;
             if (q.categories.length) {
                 const categoryMatches = Boolean(s.category && (
                     selectedCategories.includes(s.category)
@@ -231,6 +233,12 @@ export const StatisticsPage: Component = () => {
             }
             return true;
         });
+    };
+
+    const filteredSplits = createMemo(() => {
+        const from = fromDay();
+        const to = toDay();
+        return filterSplits(splits()).filter(split => (!from || split.day >= from) && (!to || split.day <= to));
     });
 
     // ==================== загрузка ====================
@@ -247,7 +255,8 @@ export const StatisticsPage: Component = () => {
                 .sort((a, b) => a.name.localeCompare(b.name, "ru"))))
             .catch((e) => setError(e instanceof Error ? e.message : String(e)))
             .finally(() => setAccountsLoading(false));
-        service.getCategories().then(setCategories).catch(() => setCategories([]));
+        // Reports need the full catalog, including unpaired operations labeled «Переводы».
+        service.listAll("categories").then(setCategories).catch(() => setCategories([]));
         service.getTags().then(setTags).catch(() => setTags([]));
         service.getUsers().then(setUsers).catch(() => setUsers([]));
     });
@@ -876,6 +885,30 @@ export const StatisticsPage: Component = () => {
                         onSelect={openDynamicsDetails}
                     />
                 </Space>
+            </Show>
+
+            <Show when={comparisonAccounts().length > 0 && !accountsLoading()}>
+                <YearComparisonWidget
+                    service={finbase()}
+                    accountIds={effectiveAccounts()}
+                    accounts={comparisonAccounts()}
+                    categories={categories()}
+                    years={query().years}
+                    anchorYear={(toDay() || fromDay()).slice(0, 4) || String(new Date().getFullYear())}
+                    month={query().comparisonMonth}
+                    bucket={query().comparisonBucket}
+                    categoryLevel={query().categoryLevel}
+                    flow={query().moneyFlow}
+                    currency={selectedCurrency()}
+                    filterSplits={filterSplits}
+                    convertCurrency={query().comparisonFx}
+                    onYears={years => updateQuery({years})}
+                    onMonth={month => updateQuery({comparisonMonth: month === null ? null : String(month)})}
+                    onBucket={bucket => updateQuery({comparisonBucket: bucket === "quarter" ? bucket : null, comparisonMonth: null})}
+                    onCategoryLevel={level => updateQuery({categoryLevel: level === "root" ? null : level})}
+                    onFlow={flow => updateQuery({moneyFlow: flow === "both" ? null : flow})}
+                    onConversion={enabled => updateQuery({comparisonFx: enabled ? "1" : null})}
+                />
             </Show>
 
             <Show when={detailSelection()}>

@@ -42,15 +42,12 @@ interface FieldInputProps {
 }
 
 const FieldInput: Component<FieldInputProps> = (props) => {
-    const baseClass =
-        "w-full rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-800 outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200";
-
     const render = () => {
         switch (props.field.kind) {
             case "textarea":
                 return (
                     <textarea
-                        class={baseClass}
+                        class="form-control form-control--multiline w-full"
                         rows={3}
                         value={String(props.value ?? "")}
                         onInput={(e) => props.onChange(e.currentTarget.value)}
@@ -61,7 +58,7 @@ const FieldInput: Component<FieldInputProps> = (props) => {
                     <input
                         type="number"
                         step="any"
-                        class={baseClass}
+                        class="form-control w-full"
                         disabled={props.field.readonly}
                         value={String(props.value ?? "")}
                         onInput={(e) => props.onChange(e.currentTarget.value)}
@@ -74,11 +71,8 @@ const FieldInput: Component<FieldInputProps> = (props) => {
                         type="button"
                         role="switch"
                         aria-checked={enabled}
-                        class={`flex min-h-10 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm transition ${
-                            enabled
-                                ? "border-amber-200 bg-amber-50 text-amber-800"
-                                : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
-                        }`}
+                        class="form-control flex w-full items-center gap-3 text-left"
+                        classList={{"border-amber-200 bg-amber-50 text-amber-800": enabled}}
                         onClick={() => props.onChange(!enabled)}
                     >
                         <span class={`relative h-5 w-9 shrink-0 rounded-full transition ${enabled ? "bg-amber-500" : "bg-slate-200"}`}>
@@ -93,13 +87,13 @@ const FieldInput: Component<FieldInputProps> = (props) => {
                     <div class="flex items-center gap-2">
                         <input
                             type="color"
-                            class="h-10 w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                            class="form-control w-12 cursor-pointer p-1"
                             value={String(props.value || "#3b82f6")}
                             onInput={(e) => props.onChange(e.currentTarget.value)}
                         />
                         <input
                             type="text"
-                            class={baseClass}
+                            class="form-control w-full"
                             value={String(props.value ?? "")}
                             placeholder="#3b82f6"
                             onInput={(e) => props.onChange(e.currentTarget.value)}
@@ -159,7 +153,7 @@ const FieldInput: Component<FieldInputProps> = (props) => {
                 return (
                     <input
                         type="text"
-                        class={baseClass}
+                        class="form-control w-full"
                         value={String(props.value ?? "")}
                         onInput={(e) => props.onChange(e.currentTarget.value)}
                     />
@@ -1076,7 +1070,7 @@ export const DataPage: Component = () => {
                             <Search size={16} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
                             <input
                                 type="search"
-                                class="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+                                class="form-control w-full pl-9"
                                 aria-label="Поиск по записям"
                                 placeholder={collectionName() === "transactions"
                                     ? "Описание, счёт, категория или сумма…"

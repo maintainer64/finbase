@@ -1,8 +1,7 @@
 import {textMatcher} from "@/shared/search";
 import {createMemo, createSignal, For, onCleanup, onMount, Show} from "solid-js";
-import {FaSolidAngleDown} from "solid-icons/fa";
 import {CategoryIcon} from "@/components/ui/category-icon";
-import {Search} from "lucide-solid";
+import {ChevronDown, Search, X} from "lucide-solid";
 
 /**
  * Выпадающий мультиселект (счета, категории, теги).
@@ -52,7 +51,7 @@ export const MultiSelect = (props: {
         <div class="relative" onClick={onLocalClick}>
             <button
                 type="button"
-                class="inline-flex items-center gap-2 px-3 py-1.5 text-xs rounded-md border bg-white text-gray-600 border-gray-200 hover:border-blue-300 transition-colors max-w-64"
+                class="form-control inline-flex max-w-64 items-center gap-2 text-left"
                 aria-expanded={open()}
                 onClick={() => {
                     setQuery("");
@@ -60,20 +59,20 @@ export const MultiSelect = (props: {
                 }}
             >
                 <Show when={props.selected.length === 0} fallback={<span class="truncate">{props.placeholder.replace(/…$/, "")} ({props.selected.length})</span>}>
-                    <span class="text-gray-400">{props.placeholder}</span>
+                    <span class="truncate text-slate-400">{props.placeholder}</span>
                 </Show>
                 <Show when={props.selected.length > 0}>
                     <span
                         role="button"
                         aria-label="Сбросить"
-                        class="ml-0.5 px-0.5 text-gray-300 hover:text-red-400 cursor-pointer"
+                        class="rounded-md p-0.5 text-slate-300 hover:bg-slate-100 hover:text-slate-600"
                         onClick={(e) => {
                             e.stopPropagation();
                             props.onChange([]);
                         }}
-                    >×</span>
+                    ><X size={14}/></span>
                 </Show>
-                <FaSolidAngleDown class={`shrink-0 transition-transform ${open() ? "rotate-180" : ""}`}/>
+                <ChevronDown size={16} class={`shrink-0 text-slate-400 transition-transform ${open() ? "rotate-180" : ""}`}/>
             </button>
 
             <Show when={open()}>
@@ -82,10 +81,10 @@ export const MultiSelect = (props: {
                     onClick={onLocalClick}
                 >
                     <label class="relative mb-1 block">
-                        <Search size={14} class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"/>
+                        <Search size={14} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
                         <input
                             type="search"
-                            class="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2 text-sm outline-none focus:border-blue-400 focus:bg-white"
+                            class="form-control w-full pl-9"
                             value={query()}
                             placeholder="Найти…"
                             onInput={(event) => setQuery(event.currentTarget.value)}

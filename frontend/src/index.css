@@ -187,9 +187,58 @@ details > summary::-webkit-details-marker {
     box-shadow: 0 10px 35px rgb(15 23 42 / 0.055);
 }
 
+:root {
+    --control-height: 2.5rem;
+    --control-background: #fff;
+    --control-border: #e2e8f0;
+    --control-hover-border: #cbd5e1;
+    --control-text: #334155;
+    --control-placeholder: #64748b;
+    --control-focus: #60a5fa;
+    --control-focus-ring: #dbeafe;
+}
+
+html.dark {
+    --control-background: #111827;
+    --control-border: #334155;
+    --control-hover-border: #64748b;
+    --control-text: #e2e8f0;
+    --control-placeholder: #94a3b8;
+    --control-focus: #60a5fa;
+    --control-focus-ring: #1e3a8a;
+}
+
+@layer components {
+    .form-control {
+        height: var(--control-height);
+        min-width: 0;
+        padding-inline: 0.75rem;
+        border: 1px solid var(--control-border);
+        border-radius: 0.75rem;
+        color: var(--control-text);
+        background: var(--control-background);
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+        outline: none;
+        transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .form-control::placeholder { color: var(--control-placeholder); }
+    .form-control:hover:not(:disabled) { border-color: var(--control-hover-border); }
+    .form-control:focus, .form-control[aria-expanded="true"] {
+        border-color: var(--control-focus);
+        box-shadow: 0 0 0 2px var(--control-focus-ring);
+    }
+    .form-control:disabled { opacity: 0.6; cursor: not-allowed; }
+    .form-control--multiline { height: auto; min-height: var(--control-height); padding-block: 0.5rem; }
+
+    button.form-control { cursor: pointer; }
+    button.form-control:disabled { cursor: not-allowed; }
+}
+
 .primary-button, .secondary-button {
     display: inline-flex;
-    min-height: 38px;
+    min-height: var(--control-height);
     padding: 0 14px;
     align-items: center;
     justify-content: center;
@@ -274,7 +323,7 @@ details > summary::-webkit-details-marker {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    min-height: 36px;
+    min-height: var(--control-height);
     padding-inline: 8px;
     color: #475569;
     cursor: pointer;
@@ -534,16 +583,16 @@ html.dark .empty-state__icon { color: #64748b; background: #1e293b; }
 html.dark .status-message { border-color: #1e40af; color: #bfdbfe; background: #172554; }
 html.dark .status-message--error { border-color: #9f1239; color: #fecdd3; background: #4c1d33; }
 
-html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-html.dark select,
-html.dark textarea {
+html.dark input:not(.form-control, [type="checkbox"], [type="radio"], [type="color"]),
+html.dark select:not(.form-control),
+html.dark textarea:not(.form-control) {
     border-color: #334155 !important;
     color: #e2e8f0 !important;
     background-color: #111827 !important;
 }
 
-html.dark input::placeholder,
-html.dark textarea::placeholder { color: #94a3b8 !important; }
+html.dark input:not(.form-control)::placeholder,
+html.dark textarea:not(.form-control)::placeholder { color: #94a3b8 !important; }
 html.dark option { color: #e2e8f0; background: #111827; }
 
 html.dark .bg-white { background-color: #0f172a !important; }

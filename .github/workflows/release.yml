@@ -24,6 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      chrome_web_store: ${{ steps.version.outputs.chrome_web_store }}
     defaults:
       run:
         working-directory: frontend
@@ -57,10 +60,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify tag matches package version
+        id: version
         run: |
           package_version="$(node --print "require('./package.json').version")"
           test "$RELEASE_TAG" = "v$package_version"
           git show-ref --verify "refs/tags/$RELEASE_TAG"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "chrome_web_store=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Test and build
         run: |
@@ -79,6 +87,19 @@ jobs:
       - name: Cross-compile backend release archives
         working-directory: .
         run: bash scripts/build-backend-release.sh "$RELEASE_TAG" "$PWD/release-assets"
+
+      - name: Checkout Chrome Web Store tooling
+        if: steps.version.outputs.chrome_web_store == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tooling
+          persist-credentials: false
+
+      - name: Package Chrome Web Store archive
+        if: steps.version.outputs.chrome_web_store == 'true'
+        working-directory: .
+        run: bash .release-tooling/scripts/build-chrome-web-store.sh "$RELEASE_TAG" frontend/build release-assets
 
       - name: Prepare artifact and checksum
         run: |
@@ -116,3 +137,48 @@ jobs:
               --title "Finbase $RELEASE_TAG" \
               --verify-tag "${release_flags[@]}"
           fi
+
+  chrome-web-store:
+    name: Publish to Chrome Web Store
+    needs: release
+    if: vars.CWS_PUBLISH_ENABLED == 'true' && needs.release.outputs.chrome_web_store == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: chrome-web-store
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
+
+    steps:
+      - name: Checkout Chrome Web Store tooling
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: finbase-release-${{ env.RELEASE_TAG }}
+          path: release-assets
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+
+      - name: Upload and submit for review
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+        run: bash scripts/publish-chrome-web-store.sh "release-assets/finbase-chrome-web-store-$RELEASE_TAG.zip"

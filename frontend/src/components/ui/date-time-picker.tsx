@@ -47,7 +47,7 @@ export const DateTimePicker: Component<DateTimePickerProps> = (props) => {
                     value={time()}
                     disabled={props.disabled}
                     aria-label="Время операции"
-                    class="min-h-10 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-2 text-sm text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
+                    class="form-control w-full pl-9 pr-2"
                     onInput={(event) => changeTime(event.currentTarget.value)}
                 />
             </label>

@@ -30,6 +30,7 @@ var demoCategories = []demoCategory{
 	{"Здоровье", "#4da568", "", "thermometer"},
 	{"Связь", "#6ad28a", "", "bar-chart-3"},
 	{"Дом", "#e99537", "", "house"},
+	{"Гардероб", "#61c9ea", "", "shirt"},
 	{"Развлечения", "#eb5429", "", "flame"},
 	{"Красота", "#c44fe9", "", "sparkles"},
 	{"Хобби", "#805dee", "", "award"},
@@ -62,6 +63,7 @@ var demoCategories = []demoCategory{
 	{"КУ", "#e99537", "Дом", "house"},
 	{"Мебель", "#e99537", "Дом", "truck"},
 	{"Хозтовары", "#e99537", "Дом", "drill"},
+	{"Электроника", "#e99537", "Дом", "monitor"},
 	{"Кино", "#eb5429", "Развлечения", "film"},
 	{"Театр", "#eb5429", "Развлечения", "drama"},
 	{"Парикмахерская", "#c44fe9", "Красота", "flower"},
@@ -106,10 +108,10 @@ type demoAccount struct {
 }
 
 var demoAccounts = []demoAccount{
-	{"checking", "Основной счёт", "checking", "alex", 125000, "RUB"},
-	{"savings", "Накопительный", "savings", "alex", 480000, "RUB"},
-	{"cash", "Наличные", "cash", "maria", 12000, "RUB"},
-	{"credit", "Кредитная карта", "credit", "maria", -18000, "RUB"},
+	{"checking", "Основной счёт", "checking", "user1", 125000, "RUB"},
+	{"savings", "Накопительный", "savings", "user1", 480000, "RUB"},
+	{"cash", "Наличные", "cash", "user2", 12000, "RUB"},
+	{"credit", "Кредитная карта", "credit", "user2", -18000, "RUB"},
 }
 
 type demoUser struct {

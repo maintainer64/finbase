@@ -1,5 +1,6 @@
-import {createMemo, For} from "solid-js";
+import {createMemo, createUniqueId} from "solid-js";
 import {MultiSelect} from "./multi-select";
+import {SearchableSelect} from "./searchable-select";
 import {
     ACCOUNT_GROUPS, accountCurrency, type AccountFilters, type FilterableAccount, WITHOUT_OWNER, WITHOUT_PROVIDER,
 } from "@/shared/finbase/account-filters";
@@ -31,17 +32,15 @@ export const AccountCurrencyFilter = (props: {
         props.value,
         ...props.accounts.map(accountCurrency),
     ])].filter(Boolean).sort((left, right) => left === "RUB" ? -1 : right === "RUB" ? 1 : left.localeCompare(right)));
+    const id = createUniqueId();
     return (
-        <label class="flex items-center gap-2 text-xs font-medium text-slate-600">
-            Валюта
-            <select
-                class="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800"
-                onChange={event => props.onChange(event.currentTarget.value)}
-            >
-                {props.all && <option value="" selected={!props.value}>Все валюты</option>}
-                <For each={currencies()}>{code => <option value={code} selected={code === props.value}>{code}</option>}</For>
-            </select>
-        </label>
+        <div class="flex items-center gap-2">
+            <label for={id} class="text-xs font-medium text-slate-600">Валюта</label>
+            <SearchableSelect id={id} class={props.all ? "w-36" : "w-24"} value={props.value}
+                options={currencies().map(code => ({value: code, label: code}))}
+                onChange={props.onChange} clearable={Boolean(props.all)} emptyLabel={props.all ? "Все валюты" : undefined}
+                placeholder={props.all ? "Все валюты" : "Валюта"} searchPlaceholder="Код валюты"/>
+        </div>
     );
 };
 

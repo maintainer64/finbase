@@ -54,7 +54,7 @@ export const DynamicsDetailDialog: Component<{
                 accountName: accountMap().get(transaction.account)?.name ?? transaction.account,
                 note: transaction.note || "Без описания",
                 externalId: transaction.external_id,
-                categoryName: category?.name ?? "Без категории",
+                categoryName: category?.name ?? (transaction.category ? "Категория недоступна" : "Без категории"),
                 categoryColor: category?.color || "#94a3b8",
                 categoryIcon: category?.lucide_icon ?? "",
                 tagNames: transaction.tags.map(tagId => tagMap().get(tagId)?.name ?? tagId),

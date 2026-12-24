@@ -215,6 +215,7 @@ pnpm build
 ```
 
 Результат находится в `frontend/build.zip`.
+Для установки по ссылке и обновлений из GitHub см. [публикацию в Chrome Web Store](docs/chrome-web-store.md).
 
 ## OIDC и Authelia
 
