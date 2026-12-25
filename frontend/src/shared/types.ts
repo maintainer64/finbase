@@ -1,1 +1,1 @@
-export type TRoute = "banks" | "shops" | "settings" | "onboarding" | "sync" | "statistics" | "data" | "automation";
+export type TRoute = "demo" | "banks" | "shops" | "settings" | "onboarding" | "sync" | "statistics" | "data" | "automation";

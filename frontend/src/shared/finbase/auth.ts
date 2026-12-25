@@ -1,4 +1,5 @@
-import PocketBase, {RecordModel} from "pocketbase";
+import {serverRequest, serverUrl} from "./server";
+import PocketBase, {BaseAuthStore, RecordModel} from "pocketbase";
 import {finbaseTokenClaims, requireFinbaseToken} from "@/shared/finbase/token";
 
 export interface FinbaseAuthResult {
@@ -7,12 +8,16 @@ export interface FinbaseAuthResult {
     displayName: string;
 }
 
-const normalizeUrl = (url: string): string => url.trim().replace(/\/+$/, "");
+function client(url: string) {
+    const pb = new PocketBase(serverUrl(url), new BaseAuthStore());
+    pb.beforeSend = (url, options) => ({url, options: {...options, ...serverRequest}});
+    pb.autoCancellation(false);
+    return pb;
+}
 
 /** A 200 empty list is not proof of auth: PocketBase list rules filter guests. */
 export const refreshFinbaseSession = async (url: string, token: string): Promise<FinbaseAuthResult> => {
-    const pb = new PocketBase(normalizeUrl(url));
-    pb.autoCancellation(false);
+    const pb = client(url);
     const normalized = requireFinbaseToken(token);
     pb.authStore.save(normalized, null);
     const collection = finbaseTokenClaims(normalized)?.collectionId === "_pb_superusers_auth_" ? "_superusers" : "users";
@@ -21,11 +26,7 @@ export const refreshFinbaseSession = async (url: string, token: string): Promise
 };
 
 export const loginWithFinbaseOIDC = async (url: string): Promise<FinbaseAuthResult> => {
-    const baseUrl = normalizeUrl(url);
-    if (!baseUrl) throw new Error("Сначала укажите адрес PocketBase");
-
-    const pb = new PocketBase(baseUrl);
-    pb.autoCancellation(false);
+    const pb = client(url);
     const result = await pb.collection("users").authWithOAuth2({provider: "oidc"});
     const record = result.record as RecordModel;
     const name = String(record.name || record.email || record.id);

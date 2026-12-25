@@ -3,7 +3,7 @@ import {TRoute} from "@/shared/types";
 import {ACCOUNT_FILTER_KEYS} from "@/shared/finbase/account-filters";
 import {patchQueryParams, type QueryPatch} from "@/shared/query-params";
 
-const ROUTES: TRoute[] = ["banks", "shops", "settings", "onboarding", "sync", "statistics", "data", "automation"];
+const ROUTES: TRoute[] = ["demo", "banks", "shops", "settings", "onboarding", "sync", "statistics", "data", "automation"];
 
 /**
  * Разбирает hash-строку вида "#/statistics?accounts=a,b&period=3m".

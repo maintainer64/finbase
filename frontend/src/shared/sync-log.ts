@@ -37,10 +37,6 @@ export function logSync(message: unknown, level: LogLevel = "info"): void {
     const time = new Date().toTimeString().slice(0, 8);
     const text = formatLogValue(message);
     setLogs((prev) => [...prev, {time, level, message: text}]);
-    // Дублируем в консоль — удобно при отладке в DevTools окна синка.
-    const toConsole = level === "error" ? console.error : level === "warn" ? console.warn : console.log;
-    // В консоль отдаём исходное значение — там объект можно развернуть кликом.
-    toConsole(`[sync ${time}]`, message);
 }
 
 export function clearSyncLog(): void {

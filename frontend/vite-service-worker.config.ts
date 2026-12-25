@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
+      target: "chrome120",
       cache: false,
       emptyOutDir: false,
       outDir: "build",

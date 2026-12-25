@@ -1,5 +1,6 @@
 import {Account, OnProgress, ProviderSync, Transaction} from "@/shared/providers/base";
 import {logSync} from "@/shared/sync-log";
+import {serverUrl, serverRequest} from "@/shared/finbase/server";
 import {requireFinbaseToken} from "@/shared/finbase/token";
 import {
     AccountRecord,
@@ -53,7 +54,7 @@ export function normalizeDate(value: string): string {
     if (!value) return value;
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
-        logSync(`Некорректная дата "${value}" — пропускаем нормализацию`, "warn");
+        logSync("Некорректная дата. Пропускаем нормализацию.", "warn");
         return value;
     }
     return date.toISOString();
@@ -94,7 +95,8 @@ export class FinbaseService implements ProviderSync {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${token}`,
         };
-        const response = await fetch(`${this.baseUrl}/api/${path}`, {
+        const response = await fetch(`${serverUrl(this.baseUrl)}/api/${path}`, {
+            ...serverRequest,
             method,
             headers,
             body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -105,7 +107,7 @@ export class FinbaseService implements ProviderSync {
                 throw new Error("Finbase: сеанс истёк или отозван. Войдите заново в настройках; это не пустая база данных.");
             }
             const details = await response.text().catch(() => "");
-            let message = details;
+            let message = "";
             try {
                 const payload = JSON.parse(details) as {
                     message?: string;
@@ -114,7 +116,7 @@ export class FinbaseService implements ProviderSync {
                 const fields = Object.entries(payload.data ?? {})
                     .map(([field, error]) => `${field}: ${error.message || error.code || "некорректное значение"}`)
                     .join("; ");
-                message = [payload.message, fields].filter(Boolean).join(" — ") || details;
+                message = [payload.message, fields].filter(Boolean).join(" — ");
             } catch {
                 // PocketBase/nginx иногда возвращает обычный текст.
             }
@@ -200,7 +202,7 @@ export class FinbaseService implements ProviderSync {
                     externalId && transaction.account.startsWith(externalId)
                 ))?.[1];
             if (!account) {
-                logSync(`Пропуск операции: счёт «${transaction.account}» не найден`, "warn");
+                logSync("Операция пропущена. Счёт не найден.", "warn");
                 continue;
             }
             const externalId = providerExternalId(account.provider_code, transaction.external_id);

@@ -90,6 +90,25 @@ jobs:
       - name: Build extension
         run: pnpm build
 
+      - name: Check the Chrome Web Store archive
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          bash ../scripts/build-chrome-web-store.sh "$tag" build ../release-assets
+          unzip -q "../release-assets/finbase-chrome-web-store-$tag.zip" -d "$RUNNER_TEMP/finbase-store"
+
+      - name: Test the unpacked store archive in Chrome for Testing
+        run: |
+          pnpm exec playwright install --with-deps chromium --no-shell
+          node scripts/test-store.cjs "$RUNNER_TEMP/finbase-store" ../release-assets/screenshots
+
+      - name: Upload checked store package and screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: finbase-store-preflight
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload extension artifact
         uses: actions/upload-artifact@v4
         with:

@@ -7,13 +7,12 @@ import {
 import type {AccountType} from "@/shared/finbase/models";
 import {getCookieByName, getMaxTransactions} from "@/shared/utils";
 import {swFetch} from "@/shared/sw-fetch";
-import {getAccountName, getCurrencyCodeMap, getFullNotice, logItems, originalMoney} from "@/shared/providers/utils";
+import {getAccountName, getCurrencyCodeMap, filterByConfig, getFullNotice, logItems, originalMoney} from "@/shared/providers/utils";
 import {logSync} from "@/shared/sync-log";
 
 const PREFIX = "tbank_";
 const URL = "https://www.tbank.ru/mybank/operations";
 const BASE_URL = "https://www.tbank.ru/api/common/v1";
-const BASE_URL_LOGO = "tbank.ru";
 
 interface TBankAccountType {
     type: AccountType;
@@ -66,7 +65,6 @@ async function getParamsOperation(params: OperationParams) {
     const requestOptions = {
         method: "GET",
         credentials: 'include',
-        redirect: "follow"
     } as RequestInit;
 
     const now = new Date();
@@ -94,7 +92,6 @@ async function getAccountsList() {
     const requestOptions = {
         method: "GET",
         credentials: 'include',
-        redirect: "follow"
     } as RequestInit;
     const searchParams = new URLSearchParams({
         appName: 'web',
@@ -111,9 +108,7 @@ async function getAccountsList() {
 
 export const tBankTransactions: ProviderAny = {
     getName: () => 'Т-Банк',
-    getIcon: () => 'tbank.png',
     getUrl: () => URL,
-    baseUrlLogo: () => BASE_URL_LOGO,
 
     getConfigKeys: () => ['date-start', 'date-end', 'general-max-transactions', 'user-name', 'accounts'],
 
@@ -124,7 +119,6 @@ export const tBankTransactions: ProviderAny = {
             rangeEnd: params.config['date-end'] ?? '',
             accounts: rawAccounts.split(',').map(a => a.replace(PREFIX, '')).filter(Boolean).join(','),
         };
-        console.log('Происходит выгрузка CSV файла с параметрами', operationSettings);
         const resp = await getParamsOperation(operationSettings);
         const rows: Transaction[] = [];
         const maxLimit = getMaxTransactions(params.config['general-max-transactions']);
@@ -147,15 +141,12 @@ export const tBankTransactions: ProviderAny = {
                     operation?.brand?.name,
                     operation?.spendingCategory?.name,
                     operation?.payment?.fieldsValues?.message,
-                    operation?.spendingCategory?.name,
-                    operation?.subcategory,
-                    operation?.cardNumber,
-                    operation?.card
+                    operation?.subcategory
                 ),
                 external_id: operation?.id || operation?.operationId?.value,
             })
         })
-        return [rows, resp];
+        return [filterByConfig(rows, params.config), resp];
     },
 
     getAccounts: async (params: ProviderParams): Promise<[Account[], any?]> => {
@@ -183,7 +174,7 @@ export const tBankTransactions: ProviderAny = {
             }
             if (!ACCOUNT_TYPES.has(account.accountType)) {
                 logSync(
-                    `Т-Банк: неизвестный тип счёта "${account.accountType}" (${account.id}) — пропускаем`,
+                    `Т-Банк: неизвестный тип счёта "${account.accountType}" — пропускаем`,
                     "warn",
                 );
                 return;

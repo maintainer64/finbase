@@ -1,9 +1,7 @@
 import {Component, Match, Switch, createEffect, onMount} from "solid-js";
 import {Navigation} from "@/components/navigation";
 import {currentRoute, navigateTo} from "@/shared/routing";
-import {useActiveTabUrl} from "@/shared/hooks/useActiveTabUrl";
-import {sourceProviders, providerKind} from "@/shared/providers/registry";
-import {ProviderKind} from "@/shared/providers/base";
+import {DemoPage} from "@/pages/statistics/demo-page";
 import {SettingsPage} from "@/pages/settings";
 import {Space} from "@/components/ui/card";
 import {ServicesPage} from "@/pages/services/services-list-page";
@@ -19,29 +17,11 @@ import {useThemeController} from "@/shared/theme";
 import {FinbaseSessionGuard} from "@/shared/finbase/session-guard";
 
 
-const ROUTE_BY_KIND: Record<ProviderKind, "banks" | "shops"> = {
-    bank: "banks",
-    shop: "shops",
-};
-
 export const App: Component = () => {
     useThemeController();
     const fullApp = useFullAppWindow();
-    const tab = useActiveTabUrl();
-    let jumped = false;
-
-    createEffect(() => {
-        const url = tab.url();
-        if (jumped || fullApp() || !url || currentRoute() === "onboarding" || currentRoute() === "sync") return;
-        const found = sourceProviders.find((provider) => url.startsWith(provider.getUrl()));
-        if (!found) return;
-        jumped = true;
-        const route = ROUTE_BY_KIND[providerKind(found)];
-        if (route !== currentRoute()) navigateTo(route);
-    });
-
     onMount(() => {
-        if (currentRoute() !== "onboarding" && currentRoute() !== "sync"
+        if (currentRoute() !== "demo" && currentRoute() !== "onboarding" && currentRoute() !== "sync"
             && localStorage.getItem('onboarding-completed') !== 'true') {
             navigateTo('onboarding');
         }
@@ -54,6 +34,9 @@ export const App: Component = () => {
     return (
         <div class="app-root min-h-screen" style={{width: currentWidth()}}>
             <Switch>
+                <Match when={currentRoute() === "demo"}>
+                    <DemoPage/>
+                </Match>
                 <Match when={currentRoute() === "onboarding"}>
                     <OnboardingPage/>
                 </Match>
@@ -90,19 +73,10 @@ export const App: Component = () => {
                                 <FinbaseSessionGuard><AutomationPage/></FinbaseSessionGuard>
                             </Match>
                         </Switch>
-                        <Toaster
-                            position="top-center"
-                            gutter={8}
-                            containerClassName=""
-                            containerStyle={{}}
-                            toastOptions={{
-                                className: '',
-                                duration: 5000,
-                            }}
-                        />
                     </main>
                 </Match>
             </Switch>
+            <Toaster position="top-center" toastOptions={{duration: 5000}}/>
         </div>
     );
 };

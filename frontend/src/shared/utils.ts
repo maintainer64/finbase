@@ -1,3 +1,5 @@
+import {canReadCookie, hasSourceAccess} from "./source-access";
+
 export function downloadFile(filename: string, content: string | Blob | object, options: {
     type?: string;
     charset?: string;
@@ -9,45 +11,39 @@ export function downloadFile(filename: string, content: string | Blob | object, 
         addBOM = false
     } = options;
 
-    try {
-        let blobContent: BlobPart[] = [];
-        let finalType = type;
+    let blobContent: BlobPart[];
+    let finalType = type;
 
-        // Обрабатываем разные типы контента
-        if (content instanceof Blob) {
-            // Если уже Blob, используем как есть
-            return downloadBlob(content, filename);
-        } else if (typeof content === 'object') {
-            // Если объект - преобразуем в JSON
-            blobContent = [JSON.stringify(content, null, 2)];
-            finalType = 'application/json; charset=utf-8';
-        } else {
-            // Если строка
-            blobContent = [content];
+    // Обрабатываем разные типы контента
+    if (content instanceof Blob) {
+        // Если уже Blob, используем как есть
+        return downloadBlob(content, filename);
+    } else if (typeof content === 'object') {
+        // Если объект - преобразуем в JSON
+        blobContent = [JSON.stringify(content, null, 2)];
+        finalType = 'application/json; charset=utf-8';
+    } else {
+        // Если строка
+        blobContent = [content];
 
-            // Автоматически определяем тип по расширению файла
-            if (!type || type === 'application/octet-stream') {
-                finalType = getMimeType(filename);
-            }
-
-            // Добавляем BOM для CSV/Excel если нужно
-            if (addBOM && (finalType.includes('csv') || filename.toLowerCase().endsWith('.csv'))) {
-                blobContent.unshift('\uFEFF');
-            }
-
-            // Добавляем charset если не указан
-            if (charset && !finalType.includes('charset')) {
-                finalType = `${finalType}; charset=${charset}`;
-            }
+        // Автоматически определяем тип по расширению файла
+        if (!type || type === 'application/octet-stream') {
+            finalType = getMimeType(filename);
         }
 
-        const blob = new Blob(blobContent, {type: finalType});
-        downloadBlob(blob, filename);
+        // Добавляем BOM для CSV/Excel если нужно
+        if (addBOM && (finalType.includes('csv') || filename.toLowerCase().endsWith('.csv'))) {
+            blobContent.unshift('\uFEFF');
+        }
 
-    } catch (error) {
-        console.error('Error downloading file:', error);
-        throw error;
+        // Добавляем charset если не указан
+        if (charset && !finalType.includes('charset')) {
+            finalType = `${finalType}; charset=${charset}`;
+        }
     }
+
+    const blob = new Blob(blobContent, {type: finalType});
+    downloadBlob(blob, filename);
 }
 
 // Вспомогательная функция для скачивания Blob
@@ -83,34 +79,16 @@ function getMimeType(filename: string): string {
     return mimeTypes[extension || ''] || 'application/octet-stream';
 }
 
-export async function getCookieByName(cookieName: string, url?: string) {
-    // url задаётся явно провайдером (его BASE_URL). Это важно для синка в
-    // отдельном окне: там активная вкладка — страница расширения, а не банк,
-    // поэтому опираться на активную вкладку нельзя. Fallback на активную
-    // вкладку оставлен для запуска из popup.
-    let tabUrl = url;
-    if (!tabUrl) {
-        const tabs = await chrome.tabs.query({active: true, currentWindow: true});
-        if (tabs.length == 0) {
-            throw Error("No tabs found");
-        }
-        tabUrl = tabs[0].url;
+export async function getCookieByName(cookieName: string, url: string) {
+    if (!canReadCookie(url, cookieName) || !await hasSourceAccess(url)) {
+        throw new Error("Нет разрешения на доступ к выбранному источнику.");
     }
-
-    if (!(tabUrl && (tabUrl.startsWith('http://') || tabUrl.startsWith('https://')))) {
-        return ""
-    }
-    const cookie = await chrome.cookies.get({url: tabUrl, name: cookieName});
-    if (!cookie) {
-        return ""
-    }
-    return cookie.value
+    const cookie = await chrome.cookies.get({url, name: cookieName});
+    if (!cookie?.value) throw new Error("Войдите на сайт источника и повторите загрузку.");
+    return cookie.value;
 }
 
 export function getMaxTransactions(param: string): number {
-    try {
-        return Math.max(1, parseInt(param))
-    } catch (e) {
-        return 1000
-    }
+    const limit = Number.parseInt(param, 10);
+    return Number.isSafeInteger(limit) ? Math.max(1, limit) : 1000;
 }

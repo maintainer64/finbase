@@ -1,107 +1,116 @@
-import {ProviderAny, ProviderParams} from "@/shared/providers/base";
-import {Component, For, Show} from "solid-js";
-import {FaSolidFileWord, FaSolidRotate} from "solid-icons/fa";
+import type {ProviderAny} from "@/shared/providers/base";
+import {Component, createSignal, For, onMount, Show} from "solid-js";
+import {Download, RefreshCw, ShieldCheck, Landmark, ShoppingBag} from "lucide-solid";
 import {downloadFile} from "@/shared/utils";
 import {AsyncButton} from "@/components/ui/button";
 import {useSetting, useSettingsSnapshot} from "@/shared/settings";
 import {useServices} from "@/shared/hooks/useServices";
 import {launchSyncWindow} from "@/shared/sync-launch";
-import {SyncSettingsPanel} from "@/pages/services/sync-settings-panel";
-import {routeParams, updateRouteParams} from "@/shared/routing";
-import {queryList} from "@/shared/query-params";
+import {SyncSettingsPanel} from "./sync-settings-panel";
+import {navigateTo} from "@/shared/routing";
+import {hasSourceAccess, revokeSourceAccess, sourceAccess} from "@/shared/source-access";
 
-interface ServiceDetailsPageProps {
-    provider: ProviderAny;
-}
-
-export const ServiceDetailsPage: Component<ServiceDetailsPageProps> = (props) => {
-    const p = () => props.provider;
+export const ServiceDetailsPage: Component<{provider: ProviderAny}> = props => {
+    const provider = () => props.provider;
+    const site = () => provider().getUrl();
+    const shop = () => !!provider().getProducts;
     const services = useServices();
-    const [fetchJsonProviderData] = useSetting('fetch-json-provider-data');
-    const selectedAccounts = () => routeParams().get("syncProvider") === p().getName()
-        ? queryList(routeParams(), "syncAccounts") : [];
-    const setSelectedAccounts = (syncAccounts: string[]) =>
-        updateRouteParams({syncProvider: syncAccounts.length ? p().getName() : null, syncAccounts});
-    const settingsSnapshot = useSettingsSnapshot();
-
-    const buildConfig = (): Record<string, string> => {
-        const c: Record<string, string> = {};
-        const allSettings = settingsSnapshot();
-        for (const key of p().getConfigKeys?.() ?? []) {
-            c[key] = key === 'accounts'
-                ? selectedAccounts().join(',')
-                : (allSettings[key] ?? '');
+    const [server] = useSetting("finbase-url");
+    const [token] = useSetting("finbase-token");
+    const [debug] = useSetting("fetch-json-provider-data");
+    const [active, setActive] = createSignal(false);
+    const [granted, setGranted] = createSignal(false);
+    const [error, setError] = createSignal("");
+    const [selectedAccounts, setSelectedAccounts] = createSignal<string[]>([]);
+    const snapshot = useSettingsSnapshot();
+    const config = () => ({...snapshot(provider().getConfigKeys?.()), accounts: selectedAccounts().join(",")});
+    const load = async () => {
+        setError("");
+        try {
+            if (!await chrome.permissions.request(sourceAccess(site()))) {
+                setError("Вы не дали доступ. Загрузка не началась.");
+                return;
+            }
+            setGranted(true);
+            setActive(true);
+        } catch {
+            setError("Не удалось получить разрешение. Откройте Finbase в Chrome и повторите попытку.");
         }
-        return c;
     };
-
-    const buildParams = (): ProviderParams => ({
-        config: buildConfig(),
+    onMount(() => {
+        if (window.chrome?.permissions) void hasSourceAccess(site()).then(setGranted);
     });
-
+    const revoke = async () => {
+        await revokeSourceAccess(site());
+        setActive(false);
+        setGranted(false);
+        setSelectedAccounts([]);
+    };
     const exportJson = async () => {
-        const params = buildParams();
-        const provider = p();
-        const [accounts] = await provider.getAccounts?.(params) || [[], undefined];
-        const [transactions] = await provider.getTransactions?.(params) || [[], undefined];
-        downloadFile("debug.json", JSON.stringify({accounts, transactions}, null, 2));
+        const params = {config: config()};
+        const products = provider().getProducts;
+        if (products) {
+            const rows = await products(params);
+            if (!rows.length) throw new Error("Нет завершённых заказов. Проверьте вход в магазин.");
+            const items = rows.map(({name, date, quantity, price_per_quantity, import_from}) =>
+                ({name, date, quantity, price_per_quantity, import_from}));
+            downloadFile("purchases.json", items);
+            return;
+        }
+        const [accounts] = await provider().getAccounts?.(params) ?? [[]];
+        const [transactions] = await provider().getTransactions?.(params) ?? [[]];
+        downloadFile("finbase-data.json", {accounts, transactions});
     };
 
     return (
-        <div class="flex flex-col gap-2 p-4">
-            <h3 class="font-semibold text-lg mb-2 flex items-center gap-3 px-2">
-                <span class="text-xl">
-                    <img
-                        width="18"
-                        height="18"
-                        src={`/services/${p().getIcon()}`}
-                        alt={p().getIcon()}
-                    />
-                </span>
-                <span>{p().getName()}</span>
-            </h3>
-
-            <Show when={p().getAccounts || p().getTransactions}>
-                <SyncSettingsPanel
-                    provider={p()}
-                    selectedAccounts={selectedAccounts()}
-                    onSelectedAccountsChange={setSelectedAccounts}
-                />
+        <div class="flex flex-col gap-3 py-4">
+            <h1 class="flex items-center gap-3 text-lg font-semibold">
+                {shop() ? <ShoppingBag size={24}/> : <Landmark size={24}/>}
+                {provider().getName()}
+                <a href={site()} target="_blank" rel="noopener noreferrer" class="secondary-button ml-auto">На сайт</a>
+            </h1>
+            <div class="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-relaxed dark:border-slate-700 dark:bg-slate-900">
+                <p>Finbase использует текущий сеанс и cookies этого сайта.
+                    {shop() ? " По кнопке скачивания Finbase прочитает историю заказов, которая может содержать адрес доставки. В локальный JSON попадут только магазин, товары, даты, количество и цены."
+                        : " Сначала вы увидите список счетов. При синхронизации Finbase прочитает историю операций и отправит на ваш сервер данные по выбранным счетам. Они включают названия, суммы, даты, валюты, примечания и идентификаторы счетов и операций."}
+                </p>
+                <Show when={!shop()}>
+                    <p class="font-medium break-all">{server() ? "Сервер Finbase — " + server() : "Сервер пока не настроен"}</p>
+                    <Show when={new URL(site()).hostname === "bank.yandex.ru"}>
+                        <p>Для Яндекс Банка Finbase вычислит идентификатор карты из логина и прочитает файлы сайта как текст, чтобы определить номера запросов.</p>
+                    </Show>
+                    <p class="text-xs text-slate-500">Данные будут доступны пользователям общей базы. Cookies банка остаются в браузере и используются только для работы с банком.</p>
+                </Show>
+                <p class="text-xs text-slate-500 break-all">Доступ к сайтам · {sourceAccess(site()).origins?.map(origin => origin.slice(8, -2)).join(", ")}</p>
+                <Show when={!active()}>
+                    <button type="button" class="primary-button" onClick={load}>
+                        <ShieldCheck size={16}/>{shop() ? "Разрешить экспорт покупок" : "Разрешить и загрузить счета"}
+                    </button>
+                </Show>
+                <Show when={error()}><p role="alert" class="text-red-600">{error()}</p></Show>
+            </div>
+            <Show when={active()}>
+                <Show when={!shop()}>
+                    <SyncSettingsPanel provider={provider()} selectedAccounts={selectedAccounts()} onSelectedAccountsChange={setSelectedAccounts}/>
+                    <Show when={server() && token()} fallback={
+                        <button type="button" class="secondary-button" onClick={() => navigateTo("settings")}>Настроить сервер и войти</button>
+                    }>
+                        <For each={services().services}>{service => (
+                            <AsyncButton disabled={!selectedAccounts().length} icon={<RefreshCw size={17}/>} label={`Синхронизировать в ${service.getName()}`}
+                                onClick={() => launchSyncWindow({providerName: provider().getName(), serviceName: service.getName(), config: config(), server: server()})}/>
+                        )}</For>
+                    </Show>
+                </Show>
+                <Show when={shop() || debug()}>
+                    <p class="text-xs text-slate-500">Файл содержит личные данные. Храните его в безопасном месте.</p>
+                    <AsyncButton disabled={!shop() && !selectedAccounts().length} icon={<Download size={17}/>} label={shop() ? "Скачать покупки в JSON" : "Выгрузить счета и операции в JSON"}
+                        loadingLabel="Загружаем…" onClick={exportJson} errorMessage="Не удалось выгрузить данные"/>
+                </Show>
             </Show>
-
-            <hr class="my-1 border-gray-200"/>
-
-            <Show when={(p().getTransactions || p().getAccounts) && fetchJsonProviderData()}>
-                <AsyncButton
-                    icon={<FaSolidFileWord/>}
-                    label="Выгрузить в JSON"
-                    loadingLabel="Экспорт..."
-                    onClick={exportJson}
-                    successMessage={`Счета и операции успешно выгружены в JSON`}
-                    errorMessage={`Ошибка при выгрузке в JSON`}
-                />
-            </Show>
-
-            <Show when={p().getAccounts || p().getTransactions}>
-                <For each={services().services}>
-                    {(service) => (
-                        <AsyncButton
-                            icon={<FaSolidRotate/>}
-                            label={`Синхронизировать в ${service.getName()}`}
-                            loadingLabel="Открываю окно..."
-                            onClick={() => {
-                                const cfg = buildConfig();
-                                launchSyncWindow({
-                                    providerName: p().getName(),
-                                    serviceName: service.getName(),
-                                    config: cfg,
-                                });
-                            }}
-                            successMessage={`Открыто окно синхронизации с ${service.getName()}`}
-                            errorMessage={`Не удалось открыть окно синхронизации`}
-                        />
-                    )}
-                </For>
+            <Show when={granted()}>
+                <button type="button" class="secondary-button self-start" onClick={() => revoke().catch(() => setError("Проверьте разрешения в Chrome."))}>
+                    Отозвать доступ к источнику
+                </button>
             </Show>
         </div>
     );

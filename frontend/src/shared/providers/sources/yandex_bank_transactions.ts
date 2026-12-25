@@ -53,9 +53,7 @@ async function generateHashAccount(yandexLogin: string, id: string) {
 
 export const yandexBankTransactions: ProviderAny = {
     getName: () => 'Яндекс-Банк',
-    getIcon: () => 'yandex.png',
     getUrl: () => BASE_URL,
-    baseUrlLogo: () => 'pay.yandex.ru',
 
     prepare: async (_params, onProgress) => {
         queries = undefined;
@@ -63,7 +61,9 @@ export const yandexBankTransactions: ProviderAny = {
     },
 
     getTransactions: async (params: ProviderParams): Promise<[Transaction[], any?]> => {
-        const [accounts] = await yandexBankTransactions.getAccounts?.(params) || [[], undefined];
+        // Resolve against every account before filtering. An unselected savings
+        // operation must never be attributed to the default card.
+        const [accounts] = await yandexBankTransactions.getAccounts?.({config: {...params.config, accounts: ""}}) || [[], undefined];
         const rows: Transaction[] = [];
         const maxLimit = getMaxTransactions(params.config['general-max-transactions']);
         const yandexLogin = await getCookieByName('yandex_login', BASE_URL);
@@ -76,9 +76,10 @@ export const yandexBankTransactions: ProviderAny = {
             const page = await queryBank(feedQuery, {size: 100, cursor});
             const feed = page.data.getTransactionsFeedView;
             if (!Array.isArray(feed?.items)) throw new Error("Яндекс-Банк не вернул историю операций.");
+            if (cursor && feed.cursor === cursor) throw new Error("Яндекс-Банк повторно вернул ту же страницу.");
             cursor = feed.cursor;
             operations.push(...feed.items);
-            if (operations.length >= maxLimit || feed.isEmptyByFilter || !cursor) {
+            if (operations.length >= maxLimit || feed.isEmptyByFilter || !feed.items.length || !cursor) {
                 break;
             }
         }
@@ -133,14 +134,14 @@ export const yandexBankTransactions: ProviderAny = {
         const card = products.find(product => product.id === "CARD");
         if (card) {
             rows.push({
-                name: getAccountName(`Карта ${yandexLogin}`, params.config['user-name'], 'Яндекс-Банк'),
+                name: getAccountName("Карта Пэй", params.config['user-name'], 'Яндекс-Банк'),
                 type: "checking",
                 balance: 0,
                 owner: "",
                 currency: getCurrencyCodeMap(card.value?.currency),
                 external_id: `${PREFIX_BANK}${await generateHashAccount(yandexLogin, "CARD")}`,
                 provider_code: 'yandex',
-                accountable_id: `CARD:${yandexLogin}`,
+                accountable_id: await generateHashAccount(yandexLogin, "CARD"),
                 accountable_type: "Depository",
                 notes: `Баланс: ${card.value?.amount} ${card.value?.currency}`,
                 disabled_at: "",

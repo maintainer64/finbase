@@ -12,12 +12,12 @@ describe("схема настроек", () => {
         }
     });
 
-    it("в импорт/экспорт попадает всё, кроме служебных (exportable: false)", () => {
-        expect(EXPORTABLE_KEYS).not.toContain("onboarding-completed");
-        // Пользовательские настройки должны переноситься между машинами
-        for (const key of ["finbase-url", "finbase-token"] as SettingKey[]) {
-            expect(EXPORTABLE_KEYS, `${key} должен экспортироваться`).toContain(key);
+    it("переносит предпочтения без сервера, сеанса и служебных ключей", () => {
+        for (const key of ["finbase-url", "finbase-token", "finbase-auth-name", "onboarding-completed"] as SettingKey[]) {
+            expect(EXPORTABLE_KEYS).not.toContain(key);
         }
+        expect(EXPORTABLE_KEYS).toContain("appearance-theme");
+        expect(EXPORTABLE_KEYS).toContain("general-max-transactions");
     });
 
     it("значения по умолчанию — строки или булевы (совместимо с localStorage)", () => {

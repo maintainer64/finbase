@@ -22,7 +22,7 @@ export default defineConfig({
     port: 3000,
   },
   build: {
-    target: 'esnext',
+    target: 'chrome120',
     outDir: "build",
   },
 });

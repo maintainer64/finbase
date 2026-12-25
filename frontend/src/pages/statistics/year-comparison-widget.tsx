@@ -32,7 +32,8 @@ const difference = (before: number, after: number, currency: string): string => 
 };
 
 export const YearComparisonWidget: Component<{
-    service: FinbaseService | null;
+    service: Pick<FinbaseService, "getFirstFlowYear" | "getYearComparison"> | null;
+    latestYear?: number;
     accountIds: string[];
     currencyControl: JSX.Element;
     accountControls: JSX.Element;
@@ -58,7 +59,7 @@ export const YearComparisonWidget: Component<{
         requestAnimationFrame(() => breakdown?.scrollIntoView({block: "nearest"}));
     };
     const yearKey = createMemo(() => {
-        const current = new Date().getFullYear();
+        const current = props.latestYear ?? new Date().getFullYear();
         const anchor = Math.max(1901, Math.min(Number(props.anchorYear), current));
         const valid = props.years.filter(year => Number(year) >= 1900 && Number(year) <= current);
         return valid.length ? valid.join(",") : `${anchor - 1},${anchor}`;
@@ -76,7 +77,7 @@ export const YearComparisonWidget: Component<{
         ({service, ids}) => service.getFirstFlowYear(ids).catch(() => ""),
     );
     const yearChoices = createMemo(() => {
-        const latest = new Date().getFullYear();
+        const latest = props.latestYear ?? new Date().getFullYear();
         const anchor = Math.min(Number(props.anchorYear), latest);
         const first = Number(firstYear()) || latest - 1;
         const available = Array.from({length: Math.max(0, latest - first + 1)}, (_, index) => String(latest - index));
@@ -175,7 +176,7 @@ export const YearComparisonWidget: Component<{
                     </div>
                     <span class="ml-auto px-2 text-xs text-slate-500 dark:text-slate-400">Счетов выбрано · {props.accountIds.length}</span>
                 </div>
-                <div class="flex flex-wrap items-center gap-2">{props.accountControls}</div>
+                <Show when={props.accountControls}>{controls => <div class="flex flex-wrap items-center gap-2">{controls()}</div>}</Show>
             </div>
             <Show when={!props.accountIds.length}>
                 <div class="status-message">По выбранным фильтрам нет счетов. Измените фильтры для сравнения.</div>

@@ -1,7 +1,10 @@
-import {Component, createEffect, createSignal, For, Match, onMount, Show, Switch} from "solid-js";
+import {Component, createSignal, For, Match, onMount, Show, Switch} from "solid-js";
 import {FaSolidCircleCheck, FaSolidCircleXmark, FaSolidSpinner} from "solid-icons/fa";
 import {ProviderParams, SyncProgress} from "@/shared/providers/base";
 import {findProviderByName} from "@/shared/providers/registry";
+import {routeParams} from "@/shared/routing";
+import {useSetting} from "@/shared/settings";
+import {hasSourceAccess} from "@/shared/source-access";
 import {useServices} from "@/shared/hooks/useServices";
 import {takeSyncRequest, SyncRequest} from "@/shared/sync-launch";
 import {ProgressBar} from "@/components/ui/progress";
@@ -12,17 +15,12 @@ type Status = "running" | "done" | "error";
 
 export const SyncPage: Component = () => {
     const services = useServices();
-    const [request] = createSignal<SyncRequest | null>(takeSyncRequest());
+    const [server] = useSetting("finbase-url");
+    const [token] = useSetting("finbase-token");
+    const [request, setRequest] = createSignal<SyncRequest | null>(null);
     const [progress, setProgress] = createSignal<SyncProgress>({stage: "Подготовка…"});
     const [status, setStatus] = createSignal<Status>("running");
     const [errorMsg, setErrorMsg] = createSignal("");
-    const [started, setStarted] = createSignal(false);
-
-    /**
-     * Повторный запуск без закрытия окна: запрос остаётся в памяти (в localStorage
-     * он одноразовый). Удобно для отладки — открыть Network в DevTools service
-     * worker'а и нажать «Повторить», не проходя весь путь из popup заново.
-     */
     const retry = () => {
         const req = request();
         if (!req) return;
@@ -51,6 +49,12 @@ export const SyncPage: Component = () => {
         const params: ProviderParams = {config: req.config};
 
         try {
+            const checkAccess = async () => {
+                if (!req.config.accounts || !token() || server() !== req.server || !await hasSourceAccess(provider.getUrl())) {
+                    throw new Error("Сервер, сеанс или доступ изменились. Запустите синхронизацию заново.");
+                }
+            };
+            await checkAccess();
             // Подготовка (напр. у Яндекса — поиск операций в webpack-бандле).
             if (provider.prepare) {
                 setProgress({stage: "Подготовка…"});
@@ -62,6 +66,7 @@ export const SyncPage: Component = () => {
                 setProgress({stage: "Загрузка счетов из банка…"});
                 const [accounts] = await provider.getAccounts?.(params) || [[], undefined];
                 logSync(`Счетов получено: ${accounts.length}`);
+                await checkAccess();
                 await service.createAccountsIfNotExists(accounts, setProgress);
             }
 
@@ -70,6 +75,7 @@ export const SyncPage: Component = () => {
                 const [transactions] = await provider.getTransactions(params) || [[], undefined];
                 transactions.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
                 logSync(`Операций получено: ${transactions.length}`);
+                await checkAccess();
                 await service.createTransactionsIfNotExists(transactions, setProgress);
             }
 
@@ -84,22 +90,15 @@ export const SyncPage: Component = () => {
         }
     };
 
-    onMount(() => {
-        if (!request()) {
-            setErrorMsg("Нет запроса на синхронизацию");
+    onMount(async () => {
+        const req = await takeSyncRequest(routeParams().get("request")).catch(() => null);
+        if (!req) {
+            setErrorMsg("Срок запроса истёк. Запустите синхронизацию заново.");
             setStatus("error");
+            return;
         }
-    });
-
-    // Ждём, пока нужный сервис появится, и стартуем один раз.
-    createEffect(() => {
-        const req = request();
-        if (!req || started() || status() === "error") return;
-        const ready = services().services.some(s => s.getName() === req.serviceName);
-        if (ready) {
-            setStarted(true);
-            void runSync(req);
-        }
+        setRequest(req);
+        await runSync(req);
     });
 
     return (

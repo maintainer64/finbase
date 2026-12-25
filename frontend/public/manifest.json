@@ -1,7 +1,7 @@
 {
   "name": "Finbase",
-  "description": "Синхронизация и управление личными финансами",
-  "version": "1.8.0",
+  "description": "Импорт операций и анализ личных финансов на вашем сервере Finbase. Экспорт покупок и демоотчёт доступны без сервера.",
+  "version": "1.9.0",
   "manifest_version": 3,
   "icons": {
     "16": "icons/icon-16.png",
@@ -17,16 +17,23 @@
     "type": "module"
   },
   "permissions": [
-    "activeTab",
-    "cookies",
-    "declarativeNetRequest"
+    "storage",
+    "declarativeNetRequestWithHostAccess"
   ],
-  "host_permissions": [
-    "http://localhost/*",
-    "http://127.0.0.1/*",
-    "*://*.tbank.ru/*",
-    "*://bank.yandex.ru/*",
-    "*://*.sberbank.ru/*",
-    "https://*/*"
-  ]
+  "minimum_chrome_version": "120",
+  "optional_permissions": [
+    "cookies"
+  ],
+  "optional_host_permissions": [
+    "https://www.tbank.ru/*",
+    "https://bank.yandex.ru/*",
+    "https://ourcdn-ext.prod.yb.yandex.net/*",
+    "https://*.online.sberbank.ru/*",
+    "https://lavka.yandex.ru/*",
+    "https://lifemart.ru/*",
+    "https://api.lifemart.ru/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; form-action 'none'"
+  }
 }

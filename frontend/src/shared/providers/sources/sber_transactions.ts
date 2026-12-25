@@ -5,7 +5,6 @@ import {getAccountName, getCurrencyCodeMap, getFullNotice, logItems, filterByCon
 
 const PREFIX = "sber_";
 const URL = "https://online.sberbank.ru/app/main";
-const BASE_URL_LOGO = "sberbank.ru";
 const BASE_URL = "https://web-node4.online.sberbank.ru";
 
 let cachedBaseUrl: string | null = null;
@@ -34,7 +33,10 @@ async function getBaseUrl(): Promise<string> {
                 const text = await resp.text();
                 const found = text.match(/"ufs\.block\.root\.url"\s*:\s*"([^"]+)"/);
                 if (found) {
-                    cachedBaseUrl = found[1].replace(/\/+$/, '');
+                    const candidate = new globalThis.URL(found[1]);
+                    if (candidate.protocol !== "https:" || !candidate.hostname.endsWith(".online.sberbank.ru") ||
+                        candidate.username || candidate.password || candidate.port || candidate.search || candidate.hash) continue;
+                    cachedBaseUrl = candidate.href.replace(/\/+$/, '');
                     return cachedBaseUrl;
                 }
             } catch {
@@ -53,7 +55,6 @@ async function getAccountsMainScreen() {
     const requestOptions = {
         method: "POST",
         credentials: 'include',
-        redirect: "follow",
         body: JSON.stringify({
             withData: true,
             forceUpdate: true,
@@ -75,7 +76,6 @@ async function getSberTransactions(limit: number = 100, offset: number = 0) {
     const requestOptions = {
         method: "POST",
         credentials: 'include',
-        redirect: "follow",
         body: JSON.stringify({
             "paginationOffset": offset,
             "paginationSize": limit,
@@ -98,7 +98,6 @@ async function getSberTransactions(limit: number = 100, offset: number = 0) {
 interface MapAccount {
     id: string;
     number?: string;
-    cardHolder?: string;
     type?: string;
     externalId: string;
 }
@@ -113,17 +112,15 @@ async function fetchMapResourceToAccountId(): Promise<MapAccount[]> {
         mapAccounts.push({
             id: `ct-account:${acct.id}`,
             number: acct?.number,
-            cardHolder: undefined,
             type: 'debit',
             externalId: `${PREFIX}ct-account:${acct.id}`
         });
     }
 
-    for (const dep of productData.accounts.data) {
+    for (const dep of productData.accounts?.data || []) {
         mapAccounts.push({
             id: `account:${dep.id}`,
             number: dep?.number,
-            cardHolder: undefined,
             type: 'debit',
             externalId: `${PREFIX}account:${dep.id}`,
         });
@@ -131,12 +128,11 @@ async function fetchMapResourceToAccountId(): Promise<MapAccount[]> {
 
     for (const card of productData?.cardsInWallet?.data || []) {
         const account = mapAccounts.find(
-            (acc) => card.cardAccount === acc.number
+            (acc) => card.cardAccount && card.cardAccount === acc.number
         )
         mapAccounts.push({
             id: `card:${card.id}`,
             number: card?.cardAccount,
-            cardHolder: card?.cardHolder,
             type: card?.type,
             externalId: account?.externalId || '',
         })
@@ -147,9 +143,7 @@ async function fetchMapResourceToAccountId(): Promise<MapAccount[]> {
 
 export const sberTransactions: ProviderAny = {
     getName: () => 'Сбер',
-    getIcon: () => 'sber.png',
     getUrl: () => URL,
-    baseUrlLogo: () => BASE_URL_LOGO,
 
     getConfigKeys: () => ['general-max-transactions', 'user-name', 'accounts', 'date-start', 'date-end'],
 
@@ -170,9 +164,6 @@ export const sberTransactions: ProviderAny = {
         const mapAccounts = await fetchMapResourceToAccountId();
         for (const operation of operations) {
             if (operation?.state?.category?.toLowerCase() !== "executed") continue;
-            if (!operation?.externalId) {
-                console.warn("Operation has not externalId", operation);
-            }
             const isoDate = (operation?.date ? new Date(operation.date.replace(/^(\d{2})\.(\d{2})\.(\d{4})/, '$3-$2-$1') + "+03:00") : new Date()).toISOString();
             const base = {
                 account: "",
@@ -187,12 +178,11 @@ export const sberTransactions: ProviderAny = {
                     operation?.classificationCode,
                     operation?.type,
                     operation?.form,
-                    operation?.imageUrl,
                 ),
                 external_id: operation?.externalId,
             } satisfies Transaction;
             if (operation?.fromResource?.id) {
-                const account = mapAccounts.find((acc) => acc.id === operation?.fromResource?.id) || mapAccounts?.[0]
+                const account = mapAccounts.find((acc) => acc.id === operation?.fromResource?.id);
                 if (account?.externalId) {
                     rows.push({
                         ...base,
@@ -202,7 +192,7 @@ export const sberTransactions: ProviderAny = {
                 }
             }
             if (operation?.toResource?.id) {
-                const account = mapAccounts.find((acc) => acc.id === operation?.toResource?.id) || mapAccounts?.[0]
+                const account = mapAccounts.find((acc) => acc.id === operation?.toResource?.id);
                 if (account?.externalId) {
                     rows.push({
                         ...base,
@@ -235,7 +225,7 @@ export const sberTransactions: ProviderAny = {
                 provider_code: 'sber',
                 accountable_id: acct.id || '',
                 accountable_type: 'Depository',
-                notes: acct.number ? `Счёт: ${acct.number}` : "",
+                notes: "",
                 disabled_at: "",
                 excluded_report_at: "",
             });
@@ -244,7 +234,6 @@ export const sberTransactions: ProviderAny = {
         for (const dep of productData?.accounts?.data || []) {
             const notesParts = [];
             if (dep.rate) notesParts.push(`Ставка: ${dep.rate}%`);
-            if (dep.number) notesParts.push(`Счёт: ${dep.number}`);
 
             rows.push({
                 name: getAccountName(dep.name || 'Вклад', params.config['user-name'], 'Сбер'),

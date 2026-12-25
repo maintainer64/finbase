@@ -1,64 +1,117 @@
-# Finbase on the Chrome Web Store
+# Finbase в Chrome Web Store
 
-## Store listing
+Публикуйте ZIP с префиксом `finbase-chrome-web-store-`. В нём `manifest.json` находится в корне. Картинки и текст для карточки загружаются отдельно. Обычный архив GitHub для ручной установки устроен иначе.
 
-**Name** — Finbase
+## Карточка на русском языке
 
-**Short description** — Sync accounts and transactions and manage your personal finances.
+**Название** — Finbase
 
-**Description**
+**Краткое описание из манифеста**
 
-Finbase helps you manage your personal and household budget. Import accounts and transactions from Sber, T-Bank, and Yandex Bank into your own PocketBase-backed Finbase instance. View spending, income, and balances in one tab.
+Импорт операций и анализ личных финансов на вашем сервере Finbase. Экспорт покупок и демоотчёт доступны без сервера.
 
-- Filter transactions by account, date range, category, and tag.
-- Set up categorization rules for recurring purchases.
-- Review matched transfers between your accounts.
-- Reconcile balances as of a selected date and view reports by period.
+**Описание для магазина**
 
-Finbase requires access to a running Finbase instance. Enter the server address in the extension settings, sign in to your bank's website, and start syncing. Imported data is stored on the Finbase server you selected.
+Finbase помогает вести личный бюджет на собственном сервере. Откройте демоотчёт без входа и посмотрите, как менялись остатки по месяцам, какие категории выросли за год и сколько добавило или убавило изменение курса. В демо используются вымышленные данные.
 
-**Single purpose for the Privacy tab**
+Для работы со своими счетами нужен сервер Finbase на базе PocketBase и личный доступ к нему. Укажите адрес в настройках и войдите через настроенный на сервере OIDC или примените личный токен. Для удалённого сервера нужен HTTPS. После перезапуска браузера потребуется войти снова.
 
-Sync accounts and transactions with the selected Finbase server for personal finance tracking and reporting.
+Войдите на сайт своего банка в том же профиле Chrome. В Finbase выберите источник, разрешите загрузку счетов и проверьте, какие счета отмечены. По кнопке синхронизации расширение отправит выбранные записи на указанный сервер. Пользователи общей базы могут видеть записи друг друга. Доступ к каждому источнику можно отозвать.
 
-## Data and permissions for the Privacy tab
+Поддерживаются Т-Банк, Сбер и Яндекс Банк. Можно импортировать операции из CSV, присваивать категории и метки, сверять остатки, находить переводы между счетами и сравнивать доходы и расходы. В отдельном отчёте изменение остатков разделено на движение денег и влияние курса.
 
-| Permission | Justification |
-|---|---|
-| `activeTab` | When the user opens Finbase, the extension uses the active tab URL to identify a supported bank or store and show the relevant import controls. The URL is used locally for source detection. |
-| `cookies` | Finbase uses the existing browser session with the selected bank or store to authenticate a user-initiated import. The source's authentication cookies and session identifiers are used for requests to that source. |
-| `declarativeNetRequest` | Finbase sets the Origin header on requests matching supported bank and store domains so their web APIs can return account, transaction, or order data during an import. |
-| Host permissions | Bank and store hosts are needed to read account records, transactions, and order history when an import is started. HTTPS access also covers source resources such as the Yandex Bank CDN and Finbase servers on domains chosen by users. Loopback access supports a Finbase server running on the same device. |
+Покупки в Яндекс Лавке и Жизньмарте можно скачать для учёта расходов в локальный файл JSON без подключения к Finbase. Адреса доставки в файл не попадают.
 
-**Data usage checkboxes**
+Finbase — независимый проект. Банки и магазины не являются издателями расширения. Работа импорта зависит от доступности сайтов, действующего входа и формата ответов соответствующих сервисов.
 
-- **Personally identifiable information** — name, sign-in details, and delivery addresses when present in order history.
-- **Financial and payment information** — account and transaction records, balances, amounts, and currencies.
-- **Authentication information** — session cookies and identifiers for selected sources, plus the Finbase access token.
-- **Location** — delivery addresses returned by a store during an order-history export.
-- **Web history** — the active tab URL is read locally to identify a supported source. Finbase does not maintain a browsing log.
-- **Website content** — data read from selected bank and store sites, including order history.
+## Privacy practices
 
-The privacy policy is in [privacy.md](privacy.md). Host it at a publicly accessible HTTPS URL and enter that URL in the listing. Update the Privacy disclosures whenever the extension's data practices change. [Chrome Web Store user data policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)
+**Single purpose**
 
-## First release by direct link
+Help users maintain their personal budget by importing and reviewing their own financial records, including exporting purchases for expense tracking.
 
-1. Open the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) with a developer account that has two-step verification enabled.
-2. Create an item and upload `finbase-chrome-web-store-vX.Y.Z.zip`. The standard `finbase-extension-vX.Y.Z.zip` keeps the layout used for local installation. The Web Store ZIP has `manifest.json` at its root. [Prepare your extension package](https://developer.chrome.com/docs/webstore/prepare)
-3. Fill out the Store listing and Privacy tabs. Upload the [128×128 icon](../frontend/public/icons/icon-128.png) and screenshots of the interface with demo data at 1280×800 or 640×400. In the reviewer instructions, describe how to start Finbase with the demo database in the README. If sign-in is required, you can provide access to a separate demo instance. [Store listing guidelines](https://developer.chrome.com/docs/webstore/best-listing)
-4. Under Distribution, select **Unlisted** and submit the extension for review. Once approved, share the link from the dashboard. Anyone with the link can open the listing and install the extension. [Visibility options](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution)
+**Permission justifications**
 
-For the reviewer notes, explain that Yandex Bank sync reads files from the bank's website as text to extract GraphQL request identifiers. The ZIP includes the extension's executable code. Before submitting, test installing the extension in a clean Chrome profile, signing in, syncing, and opening it again after restarting the browser. [Review preparation tips on Habr (in Russian)](https://habr.com/ru/companies/kts/articles/1050500/) · [Google's remotely hosted code requirements](https://developer.chrome.com/docs/extensions/develop/migrate/remote-hosted-code)
+| Permission | Text for the reviewer |
+| --- | --- |
+| `storage` | Keep the Finbase login and single-use sync handoff in trusted Chrome session memory across the popup, tabs and sync window. No credentials are put in settings exports or Chrome Sync. |
+| `declarativeNetRequestWithHostAccess` | Set the Origin request header required by selected source APIs. Four rules apply only to requests initiated by this extension, constrained by destination, HTTPS API path and method. They do not intercept browsing, change responses, redirect traffic or apply to other pages. Chrome also requires the optional host grant. |
+| `cookies` (optional) | For a user-selected source only, read the T-Bank session ID or LifeMart authorization value to make authenticated requests to that service, or derive a stable Yandex account ID from the login. No source cookie is sent to Finbase. |
+| Optional host access | User-initiated imports only. www.tbank.ru provides accounts and operations. Sber uses online.sberbank.ru and varying subdomains for account discovery and history. bank.yandex.ru provides accounts and transactions. ourcdn-ext.prod.yb.yandex.net supplies static text containing request IDs. lavka.yandex.ru provides orders. lifemart.ru provides the session for api.lifemart.ru order requests. Only the selected source is requested. The user's Finbase server uses standard CORS with no host grant. |
 
-If you installed Finbase using **Load unpacked** and the Chrome Web Store assigns a different extension ID, use Settings to connect the Web Store installation to the same server. Browser settings are tied to the extension ID.
+**Remote code** — No. The package includes all executable logic. Yandex Bank integration downloads site resources including JavaScript files as text and extracts allowlisted GraphQL operation names and hexadecimal identifiers. It never runs those files, imports remote modules or builds code from their content. See [the reader](../frontend/src/shared/providers/sources/yandex-bank-queries.ts) and [Google’s remote-code guidance](https://developer.chrome.com/docs/extensions/develop/migrate/remote-hosted-code).
 
-To build the ZIP locally, run these commands from the repository root. For an existing release, use its Git tag.
+**Data disclosures** — Use the current [Privacy practices form](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) and [user data guidance](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). Disclose the following data handled by the extension, including optional flows.
+
+- **Personally identifiable information** includes the display name, email, user and account identifiers, optional label and counterparties.
+- **Financial and payment information** includes bank, transaction, balance and purchase records.
+- **Authentication information** includes source session identifiers, the Finbase access token and optional OIDC sign-in.
+- **Personal communications** can include the message attached to a bank transfer in its payment description.
+- **Location** can occur in a store response as a delivery address. The extension does not retain the address or export it.
+- **Website content** includes the selected source's account or order information and bank page metadata.
+
+Finbase does not access browsing history, track user activity or request health information. Check the dashboard's definitions and certify Limited Use, no sale, no unrelated use and no creditworthiness or lending use only if accurate for the published service.
+
+**Privacy policy URL** — [https://github.com/maintainer64/finbase/blob/main/docs/privacy.md](https://github.com/maintainer64/finbase/blob/main/docs/privacy.md)
+
+**Support** — [Finbase issues](https://github.com/maintainer64/finbase/issues). Do not request or post private records or login details in public issues.
+
+## Test instructions for Google
+
+Open Finbase and select “Демоотчёт без входа” on the first screen. No account, server or site permissions are needed for the offline demo. In the new tab select “Кварталы” and “Влияние курса”, switch periods and scroll down to the income and expense charts. Choose “Выйти из демо” to exit.
+
+To inspect the source flow, skip the first two setup steps with “Пропустить”, then select “Завершить настройку”. Select “Банки” and a source. The disclosure identifies data used and the destination. Choose “Разрешить и загрузить счета” and deny the Chrome prompt to verify that access is optional. A successful bank import requires the user's own active session at that bank and a user-configured Finbase server. Store exports are local. No developer, customer or bank credentials are bundled.
+
+Finbase is self-hosted. For a separate test server, use the local demo instructions below. Open “Настройки” → “Finbase и авторизация”, enter the local URL, click “Сохранить сервер”, expand “Ручной токен для диагностики” and paste a temporary demo user token, then click “Применить токен”. Click Finbase in the header to open the full app. Review “Обзор” and “Данные”. “Выйти” clears the extension login. No bank access is needed for the demo database.
+
+## Проверка в отдельной локальной базе
+
+Из корня проекта выполните команды в отдельном терминале. Используйте только временную базу на этом компьютере. Не открывайте её в интернет.
 
 ```bash
-(cd frontend && pnpm install --frozen-lockfile && pnpm build)
-tag="v$(jq -r .version frontend/public/manifest.json)"
-bash scripts/build-chrome-web-store.sh "$tag" frontend/build release-assets
+cd backend
+demo_dir="$(mktemp -d)"
+go run . demo --dir="$demo_dir" --days=385
+go run . serve --dir="$demo_dir" --http=127.0.0.1:8090
 ```
+
+Адрес сервера — `http://127.0.0.1:8090`. Во втором терминале можно получить временный токен вымышленного пользователя. Используйте результат только в локальной установке. Остановите сервер после проверки.
+
+```bash
+curl -fsS http://127.0.0.1:8090/api/collections/users/auth-with-password \
+  -H 'Content-Type: application/json' \
+  -d '{"identity":"user1@demo.invalid","password":"finbase-demo-password"}' | jq -r .token
+```
+
+## Сборка и проверка перед загрузкой
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm audit
+pnpm exec tsc --noEmit
+pnpm lint
+pnpm test
+pnpm build
+tag="v$(node -p "require('./package.json').version")"
+out=../release-assets
+bash ../scripts/build-chrome-web-store.sh "$tag" build "$out"
+unpacked="$(mktemp -d)"
+unzip -q "$out/finbase-chrome-web-store-$tag.zip" -d "$unpacked"
+pnpm exec playwright install chromium --no-shell
+node scripts/test-store.cjs "$unpacked" "$out/screenshots"
+```
+
+Если запущен указанный выше локальный стенд, добавьте третьим аргументом `http://127.0.0.1:8090` к команде `node scripts/test-store.cjs`. Это дополнительно проверит реальную сессию PocketBase и запишет вымышленные операции в тестовую базу. Запускайте с новой базой. Доступ к источникам и ответы банка и магазина имитируются. Проверки ZIP и браузера также запускаются в CI. Скрипт `node scripts/store-art.cjs "$out"` отдельно перерисовывает значки в исходниках и две промокартинки. После его запуска пересоберите архив.
+
+## Первая публикация
+
+1. Проверьте [регистрацию разработчика](https://developer.chrome.com/docs/webstore/register), двухэтапную аутентификацию, подтверждённый контакт и сведения издателя. В [панели разработчика](https://chrome.google.com/webstore/devconsole) создайте новый объект и загрузите проверенный ZIP. Для существующего объекта используйте его карточку и увеличенную версию.
+2. Заполните описание, язык интерфейса (русский), подходящую категорию и контакты. Загрузите значок 128×128 и снимки 1280×800 с вымышленными данными. Дополнительно доступны промокартинки 440×280 и 1400×560. См. [требования к изображениям](https://developer.chrome.com/docs/webstore/images).
+3. Заполните Privacy practices и [Test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions). Проверьте, что ссылка на политику открывается без входа. Если модератору нужен доступ к размещённой базе, предоставьте в защищённом поле панели отдельную учётную запись только с вымышленными данными. Не раскрывайте доступ к личным счетам.
+4. Для доступности в поиске выберите **Public** в [Distribution](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) и укажите территории. Перед отправкой проверьте работу разрешений, входа и импорта в своём профиле. Отправьте на [проверку Google](https://developer.chrome.com/docs/webstore/review-process) из аккаунта издателя. Решение принимает Google.
+
+После установки из магазина ID расширения может отличаться от ID локальной сборки. Подключите ту же базу в новой установке. Не запускайте одновременный импорт из двух установок.
 
 ## Automatic updates from GitHub
 

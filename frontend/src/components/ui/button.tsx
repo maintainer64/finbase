@@ -26,7 +26,6 @@ export const AsyncButton: Component<AsyncButtonProps> = (props) => {
                 toast.success(props.successMessage);
             }
         } catch (error) {
-            console.error(error);
             const errorMsg = props.errorMessage || 'Произошла ошибка';
             toast.error(`${errorMsg}: ${error?.toString()}`);
         } finally {

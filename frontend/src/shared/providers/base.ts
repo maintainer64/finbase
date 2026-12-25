@@ -36,10 +36,6 @@ export type ProviderKind = 'bank' | 'shop';
 export interface ProviderAny {
     getName(): string;
 
-    getIcon(): string;
-
-    baseUrlLogo(): string;
-
     getUrl(): string;
 
     // По умолчанию (если не задано) считаем провайдера банком.

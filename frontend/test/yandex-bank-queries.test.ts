@@ -147,6 +147,22 @@ describe("запросы Яндекс-Банка", () => {
         expect(rows).toMatchObject([{account: "yandex_save1", amount: -100, currency: "RUB", original_amount: -1, original_currency: "USD"}]);
     });
 
+    it("не отправляет операции невыбранного Сейва как операции карты", async () => {
+        files.set(savings, '<script src="/queries.js"></script>');
+        files.set(YANDEX_BANK + "/queries.js", JSON.stringify(ids));
+        const api = YANDEX_BANK + "/graphql?operationId=";
+        files.set(api + ids.HomeProductsV2, JSON.stringify({data: {homeProducts: {products: [{id: "CARD"}]}}}));
+        files.set(api + ids.SavingsAccountsList, JSON.stringify({data: {bankUser: {savingsAccounts: {items: [{id: "save1"}]}}}}));
+        const item = {date: "2026-11-05", statusCode: "CLEAR", direction: "DEBIT", accountAmount: {amount: "1", currency: "RUB"}};
+        files.set(api + ids.GetTransactionFeedView, JSON.stringify({data: {getTransactionsFeedView: {items: [
+            {...item, id: "FEED_VIEW::save1"}, {...item, id: "card-op"},
+        ]}}}));
+        await bank.prepare!(params);
+        const [[card]] = await bank.getAccounts!(params);
+        const [rows] = await bank.getTransactions!({config: {accounts: card.external_id}});
+        expect(rows).toMatchObject([{account: card.external_id, external_id: "card-op"}]);
+    });
+
     it("не выдаёт отсутствие идентификатора ленты за пустую историю", async () => {
         files.set(savings, '<script src="/queries.js"></script>');
         files.set(YANDEX_BANK + "/queries.js", JSON.stringify({...ids, GetTransactionFeedView: "invalid"}));

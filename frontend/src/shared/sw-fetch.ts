@@ -1,37 +1,19 @@
-let nextId = 0;
-let port: chrome.runtime.Port | null = null;
-const pending = new Map<number, (v: any) => void>();
+import {hasSourceAccess, sourceForRequest} from "./source-access";
 
-function connect() {
-    port = chrome.runtime.connect({name: 'fetch-proxy'});
-    port.onMessage.addListener((msg) => {
-        const resolve = pending.get(msg.id);
-        if (resolve) { pending.delete(msg.id); resolve(msg); }
-    });
-    port.onDisconnect.addListener(() => {
-        port = null;
-        for (const [id, resolve] of pending) {
-            pending.delete(id);
-            resolve({ok: false, error: 'Port disconnected'});
-        }
-    });
-}
-
-connect();
-
-export async function swFetch(url: string, options?: RequestInit): Promise<Response> {
-    const id = nextId++;
-    const resp = await new Promise<any>(resolve => {
-        pending.set(id, resolve);
-        if (!port) connect();
-        port!.postMessage({type: 'FETCH', id, url, options});
-    });
-    if (!resp.ok) {
-        // Сетевая ошибка приходит как {ok:false, error} (без status/body),
-        // HTTP-ошибка — как {ok:false, status, body}. Раньше печатались только
-        // status/body, поэтому сетевые падали с «undefined undefined».
-        const detail = resp.error ?? `HTTP ${resp.status}: ${String(resp.body).slice(0, 300)}`;
-        throw new Error(`Запрос не удался (${url}): ${detail}`);
+// Fetch directly from the extension page. There is no background message proxy.
+export async function swFetch(url: string, options: RequestInit = {}): Promise<Response> {
+    const endpoint = new URL(url);
+    const site = sourceForRequest(endpoint, options.method ?? "GET", options.credentials);
+    if (!site || !await hasSourceAccess("https://" + site)) {
+        throw new Error("Нет доступа к источнику. Откройте его в Finbase и разрешите загрузку.");
     }
-    return new Response(resp.body, {status: resp.status, headers: resp.headers});
+    const response = await fetch(endpoint, {
+        ...options, redirect: "error", referrerPolicy: "no-referrer", cache: "no-store",
+    }).catch(() => null);
+    // Queries, response bodies and browser errors can contain session IDs and private records.
+    if (!response?.ok) {
+        const reason = response ? "HTTP " + response.status : "ошибка сети или перенаправление";
+        throw new Error(site + " — " + reason + ". Проверьте вход на сайте и повторите загрузку.");
+    }
+    return response;
 }

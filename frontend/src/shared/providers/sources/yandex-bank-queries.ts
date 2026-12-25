@@ -33,7 +33,7 @@ function pageScripts(doc: Document, page: string): Set<string> {
         if (!ref || !URL.canParse(ref, page)) continue;
         const url = new URL(ref, page);
         if (url.protocol !== "https:" || !url.pathname.endsWith(".js")) continue;
-        if (url.origin !== YANDEX_BANK && !url.hostname.endsWith(".yb.yandex.net")) continue;
+        if (url.origin !== YANDEX_BANK && url.origin !== "https://ourcdn-ext.prod.yb.yandex.net") continue;
         urls.add(url.href);
     }
     return urls;

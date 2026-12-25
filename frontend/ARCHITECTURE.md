@@ -50,7 +50,10 @@ providers/sources (банки и магазины)
 - `components/ui` — кнопки, поля, карточки и реестр иконок категорий.
 - `components/navigation` — общая responsive-оболочка.
 - `pages/*` — композиция компонентов и сценарии конкретного экрана.
-- `shared/hooks` — интеграция Solid с local/chrome storage и активной вкладкой.
+- `shared/hooks` — настройки Solid в localStorage. Сеанс привязан к серверу и
+  хранится в памяти Chrome через `shared/finbase/browser-session.ts`.
+- `shared/source-access.ts` — разрешения Chrome и допустимые маршруты источников.
+  Пользователь выбирает источник сам. Расширение не читает активную вкладку.
 
 ## Добавление поля PocketBase
 
@@ -63,8 +66,10 @@ providers/sources (банки и магазины)
 ## Добавление источника
 
 1. Реализовать `ProviderAny` в `shared/providers/sources`.
-2. Сеть из страницы банка выполнять через `swFetch`, поскольку запросам нужны
-   cookies вкладки и обход CORS.
+2. Добавить сайт в `optional_host_permissions`, описать доступ и маршруты
+   в `shared/source-access.ts`. Использовать `swFetch` со страницы расширения.
+   Для нового разрешения обновить политику, описание магазина, тесты и проверку ZIP.
+   В `service-worker.js` разрешены только правила для запросов самого расширения.
 3. Зарегистрировать источник в `shared/providers/registry.ts`.
 4. Стабильный `institution_name` источника становится `accounts.external_id`, а
    `Transaction.external_account_id` связывает операцию с этим счетом.

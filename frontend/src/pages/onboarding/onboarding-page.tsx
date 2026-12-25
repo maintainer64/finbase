@@ -1,5 +1,6 @@
 import {Component, createSignal, For, Show} from "solid-js";
 import {useSetting} from "@/shared/settings";
+import {openFinbaseTab} from "@/shared/open-finbase";
 import {navigateTo} from "@/shared/routing";
 import {currentWidth} from "@/shared/width";
 import {Label} from "@/components/ui/label";
@@ -42,8 +43,14 @@ export const OnboardingPage: Component = () => {
         <div class="min-h-screen bg-linear-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4"
              style={{width: currentWidth()}}>
             <div class="w-full max-w-lg">
+                <div class="mb-4 flex items-center justify-between gap-2">
+                    <strong class="text-xl text-slate-900">Finbase</strong>
+                    <button type="button" class="secondary-button" onClick={() => openFinbaseTab("demo")}>
+                        Демоотчёт без входа
+                    </button>
+                </div>
                 {/* Progress bar */}
-                <div class="flex items-center justify-between mb-8">
+                <div class="flex items-center justify-between mb-4">
                     <For each={STEPS}>
                         {(_, i) => (
                             <div class="flex items-center flex-1">
@@ -63,13 +70,18 @@ export const OnboardingPage: Component = () => {
                 </div>
 
                 {/* Card */}
-                <div class="bg-white rounded-2xl shadow-xl p-8">
+                <div class="bg-white rounded-2xl shadow-xl p-5">
                     <h2 class="text-2xl font-bold text-gray-900 mb-2">{STEPS[step()].title}</h2>
-                    <p class="text-gray-500 mb-8">{STEPS[step()].description}</p>
+                    <p class="text-gray-500 mb-4">{STEPS[step()].description}</p>
 
                     {/* Step 1: Finbase settings */}
                     <Show when={step() === 0}>
                         <div>
+                            <p class="mb-3 text-xs leading-relaxed text-slate-500">
+                                Доступ к банкам и магазинам запрашивается отдельно при выборе источника.
+                                {" "}<a class="text-blue-600" href="https://github.com/maintainer64/finbase/blob/main/docs/privacy.md"
+                                    target="_blank" rel="noopener noreferrer">Как используются данные</a>
+                            </p>
                             <FinbaseAuthControls/>
                             <p class="text-sm text-gray-400">Можно пропустить и настроить позже в настройках.</p>
                         </div>
@@ -110,7 +122,7 @@ export const OnboardingPage: Component = () => {
                     </Show>
 
                     {/* Navigation buttons */}
-                    <div class="flex justify-between mt-8 pt-6 border-t border-gray-100">
+                    <div class="flex justify-between mt-4 pt-3 border-t border-gray-100">
                         <button
                             onClick={() => setStep(s => Math.max(0, s - 1))}
                             class={`px-4 py-2 text-gray-600 hover:text-gray-900 transition-colors ${

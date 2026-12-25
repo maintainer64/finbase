@@ -72,7 +72,12 @@ export const SyncSettingsPanel: Component<{
                 config: settingsSnapshot(props.provider.getConfigKeys?.()),
             };
             const [result] = await props.provider.getAccounts(params);
-            setAccounts(result || []);
+            if (!result?.length) {
+                setAccountsError("Нет доступных счетов. Проверьте вход на сайте банка.");
+                return;
+            }
+            setAccounts(result);
+            props.onSelectedAccountsChange(result.map(account => account.external_id));
         } catch (e) {
             setAccountsError(e instanceof Error ? e.message : String(e));
         }
@@ -132,7 +137,7 @@ export const SyncSettingsPanel: Component<{
 
             <Show when={props.provider.getAccounts}>
                 <div>
-                    <Label>Счета</Label>
+                    <Label>Счета для загрузки · выбрано {props.selectedAccounts.length} из {accounts().length}</Label>
                     <Show when={accounts().length > 0}>
                         <div class="space-y-2 max-h-48 overflow-y-auto border border-gray-200 rounded-lg p-3">
                             <For each={accounts()}>

@@ -1,43 +1,13 @@
-import {Collapsible} from "@/components/ui/collapsible";
-import {FaSolidRotate} from "solid-icons/fa";
-import {AsyncButton} from "@/components/ui/button";
-import {createResource, Show} from "solid-js";
-import {getGithubLastVersion} from "@/shared/providers/github-version";
+import {openFinbaseTab} from "@/shared/open-finbase";
 
 declare const __APP_VERSION__: string;
 declare const __APP_REPO__: string;
 
-export const VersionApp = () => {
-    const [data] = createResource(getGithubLastVersion)
-    return (
-        <Collapsible title={`Версия расширения ${__APP_VERSION__}`} defaultOpen={false}>
-            <div class="space-y-4">
-                <div>
-                    <Show when={data()?.tagName === undefined}>
-                        <AsyncButton
-                            icon={<FaSolidRotate/>}
-                            label={`Ищем последнюю версию`}
-                            disabled={true}
-                            onClick={() => undefined}/>
-                    </Show>
-                    <Show when={data()?.tagName !== undefined && data()?.tagName === `v${__APP_VERSION__}`}>
-                        <AsyncButton
-                            icon={<FaSolidRotate/>}
-                            label={`Вы используете последнюю версию расширения`}
-                            disabled={true}
-                            onClick={() => undefined}/>
-                    </Show>
-                    <Show when={data()?.tagName !== undefined && data()?.tagName !== `v${__APP_VERSION__}`}>
-                        <AsyncButton
-                            icon={<FaSolidRotate/>}
-                            label={`Установить последнюю версию ${data()?.tagName}`}
-                            disabled={false}
-                            onClick={() => {
-                                window.open(`https://github.com/${__APP_REPO__}/releases/latest`, "_blank");
-                            }}/>
-                    </Show>
-                </div>
-            </div>
-        </Collapsible>
-    );
-};
+export const VersionApp = () => (
+    <div class="flex flex-wrap items-center gap-3 px-2 py-3 text-xs text-slate-500">
+        <span>Finbase {__APP_VERSION__}</span>
+        <button class="secondary-button" type="button" onClick={() => openFinbaseTab("demo")}>Демоотчёт</button>
+        <a class="text-blue-600" href={`https://github.com/${__APP_REPO__}/blob/main/docs/privacy.md`}
+            target="_blank" rel="noopener noreferrer">Конфиденциальность</a>
+    </div>
+);

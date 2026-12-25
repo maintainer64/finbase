@@ -20,7 +20,7 @@ export const DeveloperSettings = () => {
                         />
                         <Label for="fetch-json-provider-data" class="flex items-center gap-2 cursor-pointer">
                             <FaSolidBug class="text-gray-500"/>
-                            Получать JSON-данные провайдера
+                            Показывать кнопку выгрузки счетов и операций в JSON
                         </Label>
                     </div>
                 </div>

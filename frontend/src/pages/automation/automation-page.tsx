@@ -675,7 +675,7 @@ export const AutomationPage: Component = () => {
     const accountFilters = createMemo(() => readAccountFilters(routeParams()));
     const transactionsScope = createMemo(() => accountRecordFilter(accountFilters(), "transactions"));
     const transfersScope = createMemo(() => accountRecordFilter(accountFilters(), "transfers"));
-    const groupAccounts = (items: AccountRecord[], filters = accountFilters()) => accountRecordFilter(filters, "transactions")
+    const groupAccounts = (items: AccountRecord[], filters: ReturnType<typeof accountFilters>) => accountRecordFilter(filters, "transactions")
         ? items.filter(account => matchesAccountFilters(account, filters)).map(account => account.id)
         : undefined;
 
@@ -772,7 +772,7 @@ export const AutomationPage: Component = () => {
         const requestId = loadRequestId;
         setGroupsPage(current => ({...current, loading: true}));
         try {
-            const result = await api.getOperationGroupsPage(state.page + 1, PAGE_SIZE, groupAccounts(accounts()));
+            const result = await api.getOperationGroupsPage(state.page + 1, PAGE_SIZE, groupAccounts(accounts(), accountFilters()));
             if (requestId !== loadRequestId) return;
             setGroups(current => [...current, ...result.items]);
             setGroupsPage(loadedPage(result));
@@ -1203,7 +1203,7 @@ export const AutomationPage: Component = () => {
                     <InteractiveGroupsDialog
                         service={api()}
                         accountScope={transactionsScope()}
-                        accountIds={groupAccounts(accounts())}
+                        accountIds={groupAccounts(accounts(), accountFilters())}
                         categories={categories()}
                         accountLabel={(accountId) => accountName(accountById().get(accountId))}
                         onClose={() => {

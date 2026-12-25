@@ -2,6 +2,7 @@ import {Component, createMemo, createSignal, Show} from "solid-js";
 import {CircleAlert, LogIn, LogOut, ShieldCheck} from "lucide-solid";
 import {toast} from "solid-toast";
 import {useSetting} from "@/shared/settings";
+import {serverUrl} from "@/shared/finbase/server";
 import {loginWithFinbaseOIDC} from "@/shared/finbase/auth";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
@@ -17,6 +18,24 @@ export const FinbaseAuthControls: Component<{showUrl?: boolean}> = (props) => {
     const tokenError = createMemo(() => token() ? getFinbaseTokenError(token()) : null);
     const hasValidToken = createMemo(() => Boolean(normalizeFinbaseToken(token())) && !tokenError());
 
+    const [manual, setManual] = createSignal("");
+    const [draft, setDraft] = createSignal(url());
+    const addressError = createMemo(() => {
+        if (!draft().trim()) return "";
+        try {serverUrl(draft()); return "";}
+        catch (error) {return (error as Error).message;}
+    });
+    const saveServer = () => {
+        const address = draft().trim() ? serverUrl(draft()) : "";
+        if (address !== url()) {
+            setManual("");
+            setToken("");
+            setAuthName("");
+            setUrl(address);
+        }
+        setDraft(address);
+    };
+
     const login = async () => {
         // Chrome закрывает action popup, когда OAuth открывает окно Authelia.
         // Авторизацию запускаем из обычной вкладки, которая переживёт весь flow.
@@ -28,6 +47,7 @@ export const FinbaseAuthControls: Component<{showUrl?: boolean}> = (props) => {
         setLoading(true);
         try {
             const result = await loginWithFinbaseOIDC(url());
+            setManual("");
             setToken(result.token);
             setAuthName(result.displayName);
             toast.success(`Вход выполнен: ${result.displayName}`);
@@ -39,6 +59,7 @@ export const FinbaseAuthControls: Component<{showUrl?: boolean}> = (props) => {
     };
 
     const logout = () => {
+        setManual("");
         setToken("");
         setAuthName("");
         toast.success("Сеанс Finbase завершён");
@@ -52,12 +73,24 @@ export const FinbaseAuthControls: Component<{showUrl?: boolean}> = (props) => {
                     <Input
                         id="finbase-url"
                         placeholder="http://127.0.0.1:8080"
-                        value={url()}
-                        onChange={setUrl}
+                        value={draft()}
+                        onChange={setDraft}
+                        disabled={loading()}
                     />
+                    <p class="mt-2 text-xs leading-relaxed text-slate-500">
+                        Вход и синхронизация используют выбранный сервер. Его администратор и пользователи общей базы могут видеть импортированные данные.
+                        Токен действует в расширении до выхода или перезапуска браузера.
+                    </p>
+                    <Show when={addressError()}><p class="mt-2 text-xs text-red-600" role="alert">{addressError()}</p></Show>
+                    <Show when={draft() !== url()}>
+                        <button type="button" class="secondary-button mt-2" disabled={!!addressError()} onClick={saveServer}>
+                            {url() ? "Сменить сервер и выйти" : "Сохранить сервер"}
+                        </button>
+                    </Show>
                 </div>
             </Show>
 
+            <Show when={draft() === url() && url()}>
             <Show when={tokenError()}>
                 {(message) => (
                     <div class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -92,7 +125,7 @@ export const FinbaseAuthControls: Component<{showUrl?: boolean}> = (props) => {
                     <div class="flex min-w-0 items-center gap-2 text-emerald-800">
                         <ShieldCheck size={19}/>
                         <div class="min-w-0">
-                            <div class="text-xs text-emerald-600">Токен настроен; сеанс проверяется при открытии данных</div>
+                            <div class="text-xs text-emerald-600">Проверим сеанс при открытии данных</div>
                             <div class="truncate text-sm font-medium">{authName() || "PocketBase"}</div>
                         </div>
                     </div>
@@ -109,14 +142,24 @@ export const FinbaseAuthControls: Component<{showUrl?: boolean}> = (props) => {
                         id="finbase-token"
                         type="password"
                         placeholder="PocketBase JWT"
-                        value={token()}
-                        onChange={setToken}
+                        value={manual()}
+                        onChange={setManual}
                     />
+                    <Show when={manual()}>
+                        <Show when={getFinbaseTokenError(manual())} fallback={
+                            <button type="button" class="secondary-button mt-2" onClick={() => {
+                                setToken(normalizeFinbaseToken(manual()));
+                                setAuthName("");
+                                setManual("");
+                            }}>Применить токен</button>
+                        }>{message => <p role="alert" class="mt-2 text-xs text-red-600">{message()}</p>}</Show>
+                    </Show>
                     <p class="mt-2 text-xs leading-relaxed text-slate-500">
-                        Можно вставить JWT с префиксом Bearer или без него. При запросе значение будет очищено от пробелов и префикса.
+                        Вставьте личный JWT пользователя Finbase с префиксом Bearer или без него. Проверьте адрес сервера перед применением.
                     </p>
                 </div>
             </details>
+            </Show>
         </div>
     );
 };

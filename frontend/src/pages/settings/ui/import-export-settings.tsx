@@ -1,3 +1,4 @@
+import {toast} from "solid-toast";
 import {Collapsible} from "@/components/ui/collapsible";
 import {FaSolidDownload, FaSolidFileImport} from "solid-icons/fa";
 import {downloadFile} from "@/shared/utils";
@@ -22,13 +23,13 @@ export const ImportExportSettings = () => {
             try {
                 const settings = JSON.parse(e.target?.result as string);
                 for (const key of EXPORTABLE_KEYS) {
-                    if (settings[key] !== undefined) {
+                    if (typeof settings?.[key] === typeof stores[key][0]()) {
                         stores[key][1](settings[key]);
                     }
                 }
-            } catch (error) {
-                console.error('Import error:', error);
-                throw error
+                toast.success("Настройки импортированы");
+            } catch {
+                toast.error("Не удалось прочитать настройки JSON");
             }
 
             input.value = '';
@@ -39,6 +40,7 @@ export const ImportExportSettings = () => {
     return (
         <Collapsible title="Импорт | Экспорт настроек" defaultOpen={false}>
             <div class="space-y-4">
+                <p class="text-xs text-slate-500">Файл содержит предпочтения и имя для подписей счетов. Адрес сервера и данные входа остаются в браузере.</p>
                 <div>
                     <AsyncButton
                         icon={<FaSolidDownload/>}
@@ -69,8 +71,7 @@ export const ImportExportSettings = () => {
                             input.onchange = importSettings;
                             input.click();
                         }}
-                        successMessage="Настройки успешно сохранены в JSON"
-                        errorMessage="Ошибка при сохранение настроек в JSON"
+                        errorMessage="Ошибка импорта настроек"
                     />
                 </div>
             </div>

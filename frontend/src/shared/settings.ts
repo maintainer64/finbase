@@ -1,5 +1,7 @@
 import {useUniversalStorage} from "@/shared/hooks/useUniversalStorage";
 
+import {sessionSetting} from "@/shared/finbase/browser-session";
+
 const storeCache = new Map<string, unknown>();
 
 /**
@@ -12,8 +14,8 @@ const storeCache = new Map<string, unknown>();
  * exportable: false — служебные флаги, которые не нужно переносить между машинами.
  */
 export const SETTINGS = {
-    'finbase-url': {default: '', label: 'Адрес Finbase (PocketBase)'},
-    'finbase-token': {default: '', label: 'API-токен Finbase', secret: true},
+    'finbase-url': {default: '', label: 'Адрес Finbase (PocketBase)', exportable: false},
+    'finbase-token': {default: '', label: 'API-токен Finbase', secret: true, exportable: false},
     'finbase-auth-name': {default: '', label: 'Пользователь Finbase', exportable: false},
     'general-max-transactions': {default: '1000', label: 'Лимит операций'},
     'appearance-theme': {default: 'system', label: 'Тема оформления'},
@@ -42,7 +44,11 @@ export const ALL_KEYS = Object.keys(SETTINGS) as SettingKey[];
  * Типизированный доступ к настройке: ключ и тип проверяются компилятором,
  * значение по умолчанию берётся из схемы (не дублируется по файлам).
  */
-export function useSetting<K extends SettingKey>(key: K) {
+export function useSetting<K extends SettingKey>(key: K): ReturnType<typeof useUniversalStorage<SettingValue<K>>> {
+    if (key === "finbase-token" || key === "finbase-auth-name") {
+        const [url] = useSetting("finbase-url");
+        return sessionSetting(key === "finbase-token" ? "token" : "name", url) as unknown as ReturnType<typeof useUniversalStorage<SettingValue<K>>>;
+    }
     if (!storeCache.has(key)) {
         storeCache.set(key, useUniversalStorage<SettingValue<K>>(key, SETTINGS[key].default as SettingValue<K>));
     }
@@ -56,10 +62,10 @@ export function useSetting<K extends SettingKey>(key: K) {
  */
 export function useSettingsSnapshot(): (keys?: readonly string[]) => Record<string, string> {
     const stores = Object.fromEntries(
-        ALL_KEYS.map((key) => [key, useSetting(key)]),
+        EXPORTABLE_KEYS.map((key) => [key, useSetting(key)]),
     ) as Record<string, ReturnType<typeof useSetting>>;
 
-    return (keys = ALL_KEYS) => {
+    return (keys = EXPORTABLE_KEYS) => {
         const result: Record<string, string> = {};
         for (const key of keys) {
             const store = stores[key];

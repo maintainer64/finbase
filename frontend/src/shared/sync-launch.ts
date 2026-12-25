@@ -1,33 +1,30 @@
-// Запуск синхронизации в отдельном окне расширения: оно переживает случайное
-// закрытие popup (клик мимо) и работает, пока синк не завершится.
-// Popup кладёт запрос в localStorage и открывает окно #/sync, которое его читает.
-
 export interface SyncRequest {
     providerName: string;
     serviceName: string;
+    server: string;
     config: Record<string, string>;
 }
 
-const SYNC_REQUEST_KEY = 'pending-sync-request';
-
-export function launchSyncWindow(request: SyncRequest): void {
-    localStorage.setItem(SYNC_REQUEST_KEY, JSON.stringify(request));
-    chrome.windows.create({
-        url: chrome.runtime.getURL('index.html') + '#/sync',
-        type: 'popup',
-        width: 460,
-        height: 640,
-    });
+// The new window gets a one-time reference, never account IDs or tokens in its URL.
+export async function launchSyncWindow(request: SyncRequest): Promise<void> {
+    const key = "sync-" + crypto.randomUUID();
+    await chrome.storage.session.set({[key]: {request, expires: Date.now() + 60000}});
+    try {
+        await chrome.windows.create({
+            url: chrome.runtime.getURL("index.html") + "#/sync?request=" + key,
+            type: "popup",
+            width: 460,
+            height: 640,
+        });
+    } catch (error) {
+        await chrome.storage.session.remove(key);
+        throw error;
+    }
 }
 
-// Читает и удаляет запрос (одноразовый запуск).
-export function takeSyncRequest(): SyncRequest | null {
-    const raw = localStorage.getItem(SYNC_REQUEST_KEY);
-    if (!raw) return null;
-    localStorage.removeItem(SYNC_REQUEST_KEY);
-    try {
-        return JSON.parse(raw) as SyncRequest;
-    } catch {
-        return null;
-    }
+export async function takeSyncRequest(key: string | null): Promise<SyncRequest | null> {
+    if (!key || !/^sync-[a-f0-9-]{36}$/.test(key)) return null;
+    const pending = (await chrome.storage.session.get(key))[key] as {request: SyncRequest; expires: number} | undefined;
+    await chrome.storage.session.remove(key);
+    return pending && pending.expires > Date.now() ? pending.request : null;
 }

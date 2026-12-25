@@ -5,7 +5,6 @@ import {logItems} from "@/shared/providers/utils";
 
 
 const PREFIX = "life_mart_";
-// Домен для поиска куки: в окне синка активная вкладка — страница расширения.
 const SITE_URL = "https://lifemart.ru";
 
 
@@ -15,7 +14,6 @@ async function getOrdersByParams(limit: number, offset: number) {
         headers: {
             "Authorization": await getCookieByName('auth', SITE_URL),
         },
-        redirect: "follow"
     };
     const response = await swFetch(
         `https://api.lifemart.ru/api/orders/list?detailed=true&max_records=${limit}&offset=${offset}`,
@@ -32,7 +30,7 @@ async function getOrdersByMaxLimit(maxLimit: number) {
         const data = await getOrdersByParams(20, page * 20)
         const currentRows = data?.orders || [];
         rows = rows.concat(currentRows);
-        if (rows.length > maxLimit || currentRows.length === 0) break;
+        if (rows.length >= maxLimit || currentRows.length === 0) break;
         page++;
     }
     return rows.slice(0, maxLimit)
@@ -40,18 +38,12 @@ async function getOrdersByMaxLimit(maxLimit: number) {
 
 export const lifeMartProducts: ProviderAny = {
     getName: () => {
-        return "Жизнь март"
+        return "Жизньмарт"
     },
     getKind: () => 'shop' as const,
 
-    getIcon: () => {
-        return "lifemart.png"
-    },
     getUrl: () => {
         return "https://lifemart.ru"
-    },
-    baseUrlLogo: () => {
-        return "lifemart.ru"
     },
     getConfigKeys: () => ['general-max-transactions', 'user-name', 'accounts', 'date-start', 'date-end'],
 
@@ -71,7 +63,7 @@ export const lifeMartProducts: ProviderAny = {
                     name: product?.name || "",
                     date: order?.delivery_time || order?.prepare_time || order?.create_time,
                     type: order?.type_id || "",
-                    shop_location: order?.delivery_department_address || order?.delivery_department_name,
+                    shop_location: "",
                     quantity: product?.quantity || 1,
                     shop_id: PREFIX + (order?.delivery_department_id || ""),
                     weight_uom_code: "шт",
